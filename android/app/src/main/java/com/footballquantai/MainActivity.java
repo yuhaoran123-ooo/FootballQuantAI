@@ -5,6 +5,8 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.content.Intent;
+import android.net.Uri;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -102,6 +104,10 @@ public class MainActivity extends Activity {
         Button modelCheck = new Button(this);
         modelCheck.setText("查看历史数据与模型回测");
         root.addView(modelCheck);
+        Button importHistory = new Button(this);
+        importHistory.setText("导入历史赛果 CSV");
+        root.addView(importHistory);
+        importHistory.setOnClickListener(v -> chooseHistoryCsv());
         modelStatus = new TextView(this);
         modelStatus.setText("尚未读取历史数据统计");
         root.addView(modelStatus);
@@ -305,6 +311,76 @@ public class MainActivity extends Activity {
         });
     }
 
+
+    private static final int REQUEST_HISTORY_CSV = 1201;
+
+    private void chooseHistoryCsv() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQUEST_HISTORY_CSV);
+        } catch (Exception e) {
+            status.setText("无法打开文件选择器：" + e.getMessage());
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_HISTORY_CSV && resultCode == RESULT_OK &&
+            data != null && data.getData() != null) {
+            uploadHistoryCsv(data.getData());
+        }
+    }
+
+    private void uploadHistoryCsv(Uri uri) {
+        String baseUrl = preferences.getString("base_url", "").trim();
+        if (baseUrl.isEmpty()) {
+            status.setText("请先填写并保存服务端地址");
+            return;
+        }
+        status.setText("正在读取并导入历史赛果 CSV…");
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                java.io.InputStream input = getContentResolver().openInputStream(uri);
+                if (input == null) throw new Exception("无法读取所选文件");
+                java.io.ByteArrayOutputStream fileBytes = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int n;
+                while ((n = input.read(buffer)) != -1) fileBytes.write(buffer, 0, n);
+                input.close();
+                String csv = fileBytes.toString("UTF-8");
+                URL url = new URL(baseUrl + "/api/v1/history/import-csv");
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(30000);
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "text/plain; charset=UTF-8");
+                connection.getOutputStream().write(csv.getBytes("UTF-8"));
+                int code = connection.getResponseCode();
+                java.io.InputStream responseStream = code >= 200 && code < 300
+                    ? connection.getInputStream() : connection.getErrorStream();
+                java.io.ByteArrayOutputStream responseBytes = new java.io.ByteArrayOutputStream();
+                while ((n = responseStream.read(buffer)) != -1) responseBytes.write(n);
+                String responseText = responseBytes.toString("UTF-8");
+                if (code != 200) throw new Exception("HTTP " + code + "：" + responseText);
+                JSONObject result = new JSONObject(responseText);
+                String message = "导入完成：新增 " + result.optInt("inserted") +
+                    " 场，更新 " + result.optInt("updated") + " 场";
+                runOnUiThread(() -> {
+                    status.setText(message);
+                    modelStatus.setText(message + "\n请重新查看历史数据与回测指标。");
+                });
+            } catch (Exception e) {
+                String message = e.getMessage();
+                runOnUiThread(() -> status.setText("历史赛果导入失败：" + message));
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
 
     private void loadModelStats() {
         String baseUrl = preferences.getString("base_url", "").trim();

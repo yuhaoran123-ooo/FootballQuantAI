@@ -478,6 +478,16 @@ public class MainActivity extends Activity {
                 String historyText = "历史比赛：" + history.optInt("matches") +
                     " 场\n球队数量：" + history.optInt("teams") +
                     "\n最新赛果日期：" + history.optString("latest_match_date", "暂无");
+                JSONObject autoSync = history.optJSONObject("automatic_sync");
+                if (autoSync != null) {
+                    historyText += "\n自动采集状态：" + autoSync.optString("status", "未知") +
+                        "\n采集来源：OpenFootball 公共数据";
+                    if (autoSync.has("matches_fetched")) {
+                        historyText += "\n最近采集：" + autoSync.optInt("matches_fetched") +
+                            " 场，数据文件 " + autoSync.optInt("files_loaded") + " 个";
+                    }
+                    if (autoSync.has("error")) historyText += "\n采集提示：" + autoSync.optString("error");
+                }
                 String backtestText;
                 try {
                     JSONObject backtest = getJson(baseUrl + "/api/v1/model/backtest?min_matches=5");

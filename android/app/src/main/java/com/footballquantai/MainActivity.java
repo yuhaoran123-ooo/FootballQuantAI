@@ -8,6 +8,10 @@ import android.os.Looper;
 import android.content.Intent;
 import android.net.Uri;
 import android.view.View;
+import android.view.Gravity;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -47,85 +51,154 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         preferences = getSharedPreferences("football_quant_ai", MODE_PRIVATE);
+        int bg = Color.rgb(9, 15, 27), panel = Color.rgb(19, 29, 47);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(24, 24, 24, 24);
+        root.setBackgroundColor(bg);
+        ScrollView page = new ScrollView(this);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(18), dp(22), dp(18), dp(28));
 
-        TextView title = new TextView(this);
-        title.setText("FootballQuantAI\n足球胜平负概率分析");
-        title.setTextSize(24);
-        root.addView(title);
+        TextView eyebrow = makeText("FOOTBALL QUANT  /  MATCH INTELLIGENCE", 10, 0xff64d8bd, true);
+        content.addView(eyebrow);
+        TextView title = makeText("比赛数据中心", 27, Color.WHITE, true);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
+        titleLp.topMargin = dp(5); content.addView(title, titleLp);
+        TextView subtitle = makeText("体彩赛程 · 赔率分析 · 胜平负概率", 13, 0xff9aabc4, false);
+        content.addView(subtitle);
 
-        TextView serverLabel = new TextView(this);
-        serverLabel.setText("服务端地址（填写服务器 IP 或域名，端口通常为 8000）");
-        root.addView(serverLabel);
+        LinearLayout serverCard = card(panel);
+        TextView serverTitle = makeText("数据服务连接", 16, Color.WHITE, true);
+        serverCard.addView(serverTitle);
         serverAddress = new EditText(this);
         serverAddress.setSingleLine(true);
+        serverAddress.setTextColor(Color.WHITE);
+        serverAddress.setHintTextColor(0xff8292aa);
+        serverAddress.setHint("http://服务器IP:8000");
         serverAddress.setText(preferences.getString("base_url", ""));
-        serverAddress.setHint("例如：http://你的服务器IP:8000");
-        root.addView(serverAddress);
+        serverAddress.setPadding(dp(12), dp(10), dp(12), dp(10));
+        serverAddress.setBackground(roundRect(0xff101b2d, 10));
+        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(-1, dp(48));
+        inputLp.topMargin = dp(12); serverCard.addView(serverAddress, inputLp);
+        Button save = makeButton("保存地址", 0xff263a56);
+        Button refresh = makeButton("同步体彩赛事", 0xff0b9d82);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(0, dp(46), 1);
+        actionLp.topMargin = dp(10); actionLp.rightMargin = dp(6);
+        actions.addView(save, actionLp);
+        LinearLayout.LayoutParams refreshLp = new LinearLayout.LayoutParams(0, dp(46), 1);
+        refreshLp.topMargin = dp(10); refreshLp.leftMargin = dp(6);
+        actions.addView(refresh, refreshLp);
+        serverCard.addView(actions);
+        content.addView(serverCard, sectionLp());
 
-        Button save = new Button(this);
-        save.setText("保存服务端地址");
-        root.addView(save);
+        LinearLayout syncCard = card(0xff102b35);
+        syncStatus = makeText("数据同步状态：等待连接", 12, 0xffa9e8d9, false);
+        syncCard.addView(syncStatus);
+        content.addView(syncCard, sectionLp());
+
+        TextView fixturesTitle = makeText("今日赛事", 20, Color.WHITE, true);
+        content.addView(fixturesTitle, sectionLp());
+        TextView fixturesHint = makeText("选择一场比赛查看概率分析", 12, 0xff8fa1ba, false);
+        content.addView(fixturesHint);
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        content.addView(list, sectionLp());
+
+        LinearLayout predictCard = card(panel);
+        TextView predictTitle = makeText("手动分析", 17, Color.WHITE, true);
+        predictCard.addView(predictTitle);
+        homeTeamInput = makeEdit("主队名称");
+        awayTeamInput = makeEdit("客队名称");
+        LinearLayout.LayoutParams teamLp = new LinearLayout.LayoutParams(-1, dp(48));
+        teamLp.topMargin = dp(10); predictCard.addView(homeTeamInput, teamLp);
+        LinearLayout.LayoutParams awayLp = new LinearLayout.LayoutParams(-1, dp(48));
+        awayLp.topMargin = dp(8); predictCard.addView(awayTeamInput, awayLp);
+        Button predict = makeButton("计算胜平负概率", 0xff0b9d82);
+        LinearLayout.LayoutParams predictLp = new LinearLayout.LayoutParams(-1, dp(48));
+        predictLp.topMargin = dp(12); predictCard.addView(predict, predictLp);
+        predictionResult = makeText("选择上方带赔率赛事，可直接计算市场隐含概率。历史模型需要足够的真实完赛数据。", 14, 0xffdce6f4, false);
+        predictionResult.setPadding(0, dp(14), 0, dp(4));
+        predictCard.addView(predictionResult);
+        content.addView(predictCard, sectionLp());
+
+        LinearLayout toolsCard = card(panel);
+        Button modelCheck = makeButton("历史数据 / 模型回测", 0xff263a56);
+        Button importHistory = makeButton("导入历史赛果 CSV", 0xff263a56);
+        toolsCard.addView(modelCheck);
+        LinearLayout.LayoutParams importLp = new LinearLayout.LayoutParams(-1, dp(44));
+        importLp.topMargin = dp(8); toolsCard.addView(importHistory, importLp);
+        modelStatus = makeText("历史数据尚未读取", 12, 0xff9aabc4, false);
+        modelStatus.setPadding(0, dp(10), 0, 0);
+        toolsCard.addView(modelStatus);
+        content.addView(toolsCard, sectionLp());
+
+        status = makeText("请连接服务器并同步赛事", 12, 0xff91a1b8, false);
+        LinearLayout.LayoutParams statusLp = sectionLp();
+        statusLp.topMargin = dp(14); content.addView(status, statusLp);
+
+        page.addView(content);
+        root.addView(page, new LinearLayout.LayoutParams(-1, -1));
+        setContentView(root);
+
         save.setOnClickListener(v -> {
             String address = serverAddress.getText().toString().trim();
             while (address.endsWith("/")) address = address.substring(0, address.length() - 1);
             preferences.edit().putString("base_url", address).apply();
-            status.setText("服务端地址已保存");
+            status.setText("服务器地址已保存");
         });
-
-        Button refresh = new Button(this);
-        refresh.setText("立即刷新体彩赛事");
-        root.addView(refresh);
-        syncStatus = new TextView(this);
-        syncStatus.setText("数据同步状态：尚未同步");
-        root.addView(syncStatus);
-
-        TextView predictTitle = new TextView(this);
-        predictTitle.setText("历史数据球队预测");
-        predictTitle.setTextSize(19);
-        root.addView(predictTitle);
-        homeTeamInput = new EditText(this);
-        homeTeamInput.setSingleLine(true);
-        homeTeamInput.setHint("输入主队名称（需与历史数据一致）");
-        root.addView(homeTeamInput);
-        awayTeamInput = new EditText(this);
-        awayTeamInput.setSingleLine(true);
-        awayTeamInput.setHint("输入客队名称（需与历史数据一致）");
-        root.addView(awayTeamInput);
-        Button predict = new Button(this);
-        predict.setText("计算胜平负概率");
-        root.addView(predict);
-        predictionResult = new TextView(this);
-        predictionResult.setText("导入双方历史赛果后即可预测；每队至少需要5场历史记录。");
-        root.addView(predictionResult);
-
-        Button modelCheck = new Button(this);
-        modelCheck.setText("查看历史数据与模型回测");
-        root.addView(modelCheck);
-        Button importHistory = new Button(this);
-        importHistory.setText("导入历史赛果 CSV");
-        root.addView(importHistory);
-        importHistory.setOnClickListener(v -> chooseHistoryCsv());
-        modelStatus = new TextView(this);
-        modelStatus.setText("尚未读取历史数据统计");
-        root.addView(modelStatus);
-
-        status = new TextView(this);
-        status.setText("先填写并保存服务端地址，再刷新赛事");
-        root.addView(status);
-
-        ScrollView scroll = new ScrollView(this);
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(list);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         refresh.setOnClickListener(v -> loadFixtures());
         predict.setOnClickListener(v -> predictTeams());
         modelCheck.setOnClickListener(v -> loadModelStats());
-        setContentView(root);
+        importHistory.setOnClickListener(v -> chooseHistoryCsv());
         if (!preferences.getString("base_url", "").trim().isEmpty()) loadFixtures();
+    }
+
+    private int dp(float value) { return (int)(value * getResources().getDisplayMetrics().density + 0.5f); }
+
+    private GradientDrawable roundRect(int color, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color); shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    private LinearLayout card(int color) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(15), dp(15), dp(15), dp(15));
+        box.setBackground(roundRect(color, 16));
+        return box;
+    }
+
+    private LinearLayout.LayoutParams sectionLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(14); return lp;
+    }
+
+    private TextView makeText(String value, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value); view.setTextSize(size); view.setTextColor(color);
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
+    }
+
+    private Button makeButton(String value, int color) {
+        Button button = new Button(this);
+        button.setText(value); button.setTextColor(Color.WHITE);
+        button.setTextSize(13); button.setAllCaps(false);
+        button.setBackground(roundRect(color, 12));
+        return button;
+    }
+
+    private EditText makeEdit(String hint) {
+        EditText edit = new EditText(this);
+        edit.setSingleLine(true); edit.setTextColor(Color.WHITE);
+        edit.setHintTextColor(0xff8292aa); edit.setHint(hint);
+        edit.setPadding(dp(12), dp(8), dp(12), dp(8));
+        edit.setBackground(roundRect(0xff101b2d, 10));
+        return edit;
     }
 
     @Override protected void onResume() {
@@ -185,8 +258,13 @@ public class MainActivity extends Activity {
                             item.optString("league", "") + "\n" +
                             item.optString("home_team") + " VS " + item.optString("away_team") +
                             "\n" + item.optString("kickoff", "开赛时间待提供") + oddsText);
-                        row.setTextSize(16);
-                        row.setPadding(8, 18, 8, 18);
+                        row.setTextSize(14);
+                        row.setTextColor(0xffe5edf8);
+                        row.setPadding(dp(14), dp(15), dp(14), dp(15));
+                        row.setBackground(roundRect(0xff132139, 14));
+                        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+                        rowLp.bottomMargin = dp(9);
+                        row.setLayoutParams(rowLp);
                         final String fixtureHome = item.optString("home_team");
                         final String fixtureAway = item.optString("away_team");
                         final JSONObject fixtureOdds = hadOdds;
@@ -266,44 +344,49 @@ public class MainActivity extends Activity {
                 String responseText = out.toString("UTF-8");
                 if (code != 200) throw new Exception("HTTP " + code + "：" + responseText);
                 JSONObject payload = new JSONObject(responseText);
-                JSONObject teams = payload.getJSONObject("teams");
-                JSONObject prediction = compareMarket
-                    ? payload.getJSONObject("model") : payload.getJSONObject("prediction");
+                JSONObject teams = payload.optJSONObject("teams");
+                JSONObject model = compareMarket ? payload.optJSONObject("model") : payload.optJSONObject("prediction");
+                JSONObject market = compareMarket ? payload.optJSONObject("market") : null;
+                boolean hasModel = model != null;
+                JSONObject prediction = hasModel ? model : market;
+                if (prediction == null) throw new Exception("服务端没有返回可用概率，请检查赔率或历史数据。");
                 String result = home + " VS " + away +
-                    "\n历史模型概率" +
-                    "\n主胜：" + prediction.optDouble("home_win") * 100 + "%" +
-                    "\n平局：" + prediction.optDouble("draw") * 100 + "%" +
-                    "\n客胜：" + prediction.optDouble("away_win") * 100 + "%" +
-                    "\n预期进球：" + teams.optDouble("expected_goals_home") + " - " +
-                    teams.optDouble("expected_goals_away") +
-                    "\nElo：" + teams.optDouble("elo_home") + " / " + teams.optDouble("elo_away");
-                if (compareMarket) {
-                    JSONObject market = payload.getJSONObject("market");
-                    JSONObject diff = payload.getJSONObject("model_minus_market");
-                    result += "\n\n竞彩市场归一化概率" +
-                        "\n主胜：" + market.optDouble("home_win") * 100 + "%" +
-                        "\n平局：" + market.optDouble("draw") * 100 + "%" +
-                        "\n客胜：" + market.optDouble("away_win") * 100 + "%" +
-                        "\n\n模型 - 市场差值" +
-                        "\n主胜：" + diff.optDouble("home_win") * 100 + "个百分点" +
-                        "\n平局：" + diff.optDouble("draw") * 100 + "个百分点" +
-                        "\n客胜：" + diff.optDouble("away_win") * 100 + "个百分点";
-                } else {
-                    result += "\n当前未选择带完整赔率的赛事，未进行市场概率比较。";
+                    (hasModel ? "\n历史数据模型概率" : "\n市场赔率归一化概率（非独立模型）") +
+                    "\n主胜  " + String.format(java.util.Locale.US, "%.1f%%", prediction.optDouble("home_win") * 100) +
+                    "\n平局  " + String.format(java.util.Locale.US, "%.1f%%", prediction.optDouble("draw") * 100) +
+                    "\n客胜  " + String.format(java.util.Locale.US, "%.1f%%", prediction.optDouble("away_win") * 100);
+                if (hasModel && teams != null) {
+                    result += "\n\n预期进球  " + teams.optDouble("expected_goals_home") +
+                        " - " + teams.optDouble("expected_goals_away") +
+                        "\nElo  " + teams.optDouble("elo_home") + " / " + teams.optDouble("elo_away");
+                }
+                if (compareMarket && market != null && hasModel) {
+                    JSONObject diff = payload.optJSONObject("model_minus_market");
+                    result += "\n\n市场概率  " +
+                        String.format(java.util.Locale.US, "%.1f%% / %.1f%% / %.1f%%",
+                            market.optDouble("home_win") * 100, market.optDouble("draw") * 100,
+                            market.optDouble("away_win") * 100);
+                    if (diff != null) result += "\n模型 - 市场  " +
+                        String.format(java.util.Locale.US, "%+.1f / %+.1f / %+.1f 个百分点",
+                            diff.optDouble("home_win") * 100, diff.optDouble("draw") * 100,
+                            diff.optDouble("away_win") * 100);
+                } else if (compareMarket && !hasModel) {
+                    result += "\n\n历史模型暂不可用：" + payload.optString("model_unavailable_reason", "历史赛果不足");
+                } else if (!compareMarket) {
+                    result += "\n当前未选择带完整赔率的赛事。";
                 }
                 result += "\n\n注意：模型尚未充分校准，概率不代表赛果保证。";
                 final String displayResult = result;
                 runOnUiThread(() -> {
                     predictionResult.setText(displayResult);
-                    status.setText(compareMarket
-                        ? "模型与竞彩市场概率对比完成"
-                        : "历史模型计算完成（仅供概率参考）");
+                    status.setText(hasModel ? "历史模型与市场概率计算完成" :
+                        "市场赔率概率计算完成；历史模型数据不足");
                 });
             } catch (Exception e) {
                 String message = e.getMessage();
                 runOnUiThread(() -> {
                     predictionResult.setText("预测暂不可用：" + message);
-                    status.setText("请确认服务器已部署、球队名称与历史数据一致，且双方各有至少5场记录。");
+                    status.setText("计算失败：请检查服务器、赛事赔率或历史数据。");
                 });
             } finally {
                 if (connection != null) connection.disconnect();

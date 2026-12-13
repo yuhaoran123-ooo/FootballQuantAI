@@ -1,9 +1,52 @@
 from __future__ import annotations
 import os
 import sqlite3
+import re
+import unicodedata
 from pathlib import Path
 
 DB_PATH = Path(os.getenv("FOOTBALLQUANTAI_DB", "data/footballquantai.sqlite3"))
+
+# Chinese display names used by the Sporttery feed -> public historical team names.
+CHINESE_TEAM_ALIASES = {
+    "阿森纳": "arsenal", "阿斯顿维拉": "astonvilla", "伯恩茅斯": "bournemouth", "布伦特福德": "brentford",
+    "布莱顿": "brighton", "切尔西": "chelsea", "水晶宫": "crystalpalace", "埃弗顿": "everton",
+    "富勒姆": "fulham", "利兹联": "leedsunited", "利物浦": "liverpool", "曼城": "manchestercity",
+    "曼彻斯特城": "manchestercity", "曼联": "manchesterunited", "曼彻斯特联": "manchesterunited",
+    "纽卡斯尔联": "newcastleunited", "诺丁汉森林": "nottinghamforest", "桑德兰": "sunderland",
+    "热刺": "tottenhamhotspur", "托特纳姆热刺": "tottenhamhotspur", "西汉姆联": "westhamunited",
+    "狼队": "wolverhamptonwanderers", "伯恩利": "burnley",
+    "皇家马德里": "realmadrid", "皇马": "realmadrid", "巴塞罗那": "barcelona", "巴萨": "barcelona",
+    "马德里竞技": "atleticomadrid", "马竞": "atleticomadrid", "毕尔巴鄂竞技": "athleticbilbao",
+    "皇家社会": "realsociedad", "塞维利亚": "sevilla", "比利亚雷亚尔": "villarreal",
+    "赫罗纳": "girona", "瓦伦西亚": "valencia", "贝蒂斯": "realbetis",
+    "拜仁慕尼黑": "bayernmunich", "多特蒙德": "borussiadortmund", "勒沃库森": "bayerleverkusen",
+    "莱比锡": "rbleipzig", "法兰克福": "eintrachtfrankfurt", "斯图加特": "vfb stuttgart",
+    "国际米兰": "inter", "国米": "inter", "AC米兰": "acmilan", "尤文图斯": "juventus",
+    "那不勒斯": "napoli", "罗马": "roma", "拉齐奥": "lazio", "亚特兰大": "atalanta",
+    "巴黎圣日耳曼": "parissaintgermain", "巴黎": "parissaintgermain", "马赛": "marseille",
+    "里昂": "lyon", "摩纳哥": "monaco", "里尔": "lille", "尼斯": "nice",
+    "阿贾克斯": "ajax", "埃因霍温": "psv", "PSV埃因霍温": "psv", "费耶诺德": "feyenoord",
+    "本菲卡": "benfica", "波尔图": "porto", "葡萄牙体育": "sporting", "里斯本竞技": "sporting",
+}
+
+
+def _normalized_team_name(value: str) -> str:
+    value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii").casefold()
+    value = re.sub(r"\\b(football club|fc|afc|cf|sc|ac|as|ssc|sv|vfb|bsc|fsv)\\b", " ", value)
+    return re.sub(r"[^a-z0-9]", "", value)
+
+
+def _resolve_team_name(requested: str, known_teams: set[str]) -> str | None:
+    if requested in known_teams:
+        return requested
+    alias = CHINESE_TEAM_ALIASES.get(requested.strip())
+    target = _normalized_team_name(alias) if alias else _normalized_team_name(requested)
+    for candidate in known_teams:
+        if _normalized_team_name(candidate) == target:
+            return candidate
+    return None
+
 
 def _connect():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -47,9 +90,10 @@ def history_summary() -> dict:
 
 def team_strengths(home_team: str, away_team: str, min_matches: int = 5) -> dict:
     init_db()
+    requested_home, requested_away = home_team.strip(), away_team.strip()
     with _connect() as conn:
         rows = conn.execute("SELECT match_date,home_team,away_team,home_goals,away_goals FROM matches ORDER BY match_date,match_id").fetchall()
-    if not rows: raise ValueError("历史数据库为空，请先导入已完赛数据")
+    if not rows: raise ValueError("历史数据库为空，自动采集或导入完赛数据后再试")
     ratings, scored, conceded, played = {}, {}, {}, {}
     home_goals_all, away_goals_all = [], []
     for row in rows:
@@ -63,22 +107,32 @@ def team_strengths(home_team: str, away_team: str, min_matches: int = 5) -> dict
         conceded.setdefault(h,[]).append(ag); conceded.setdefault(a,[]).append(hg)
         played[h]=played.get(h,0)+1; played[a]=played.get(a,0)+1
         home_goals_all.append(hg); away_goals_all.append(ag)
-    for team in (home_team,away_team):
-        if played.get(team,0)<min_matches:
-            raise ValueError(f"{team} 历史比赛不足 {min_matches} 场，暂不能生成球队模型预测")
+
+    known = set(played)
+    resolved_home = _resolve_team_name(requested_home, known)
+    resolved_away = _resolve_team_name(requested_away, known)
+    if not resolved_home:
+        raise ValueError(f"历史数据中未匹配到主队“{requested_home}”；请检查赛事队名或数据源覆盖")
+    if not resolved_away:
+        raise ValueError(f"历史数据中未匹配到客队“{requested_away}”；请检查赛事队名或数据源覆盖")
+    for requested, resolved in ((requested_home, resolved_home), (requested_away, resolved_away)):
+        if played.get(resolved,0)<min_matches:
+            raise ValueError(f"{requested} 历史比赛不足 {min_matches} 场，暂不能生成球队模型预测")
+
     avg=lambda xs: sum(xs)/len(xs) if xs else 0.0
     league_h,league_a=avg(home_goals_all),avg(away_goals_all)
     attack=lambda t,base: avg(scored[t])/max(base,0.1)
     defense=lambda t,base: avg(conceded[t])/max(base,0.1)
-    home_l=league_h*attack(home_team,league_h)*defense(away_team,league_a)
-    away_l=league_a*attack(away_team,league_a)*defense(home_team,league_h)
-    return {"home_team":home_team,"away_team":away_team,
-        "home_matches":played[home_team],"away_matches":played[away_team],
-        "elo_home":round(ratings.get(home_team,1500),1),"elo_away":round(ratings.get(away_team,1500),1),
+    home_l=league_h*attack(resolved_home,league_h)*defense(resolved_away,league_a)
+    away_l=league_a*attack(resolved_away,league_a)*defense(resolved_home,league_h)
+    return {"home_team":requested_home,"away_team":requested_away,
+        "matched_home_team":resolved_home,"matched_away_team":resolved_away,
+        "home_matches":played[resolved_home],"away_matches":played[resolved_away],
+        "elo_home":round(ratings.get(resolved_home,1500),1),"elo_away":round(ratings.get(resolved_away,1500),1),
         "expected_goals_home":round(min(5,max(0.06,home_l)),3),
         "expected_goals_away":round(min(5,max(0.06,away_l)),3),
         "history_matches":len(rows),"method":"historical_team_attack_defense_plus_sequential_elo",
-        "warning":"基于已导入比赛的简单基线估计；尚未完成联赛分层、时间衰减、校准和滚动回测。请确保导入数据完整且仅含已完赛比赛。"}
+        "warning":"基于已采集的公开完赛数据估计；队名通过中英文别名匹配。仍需结合实际覆盖和回测评估。"}
 
 def parse_results_csv(content: str) -> dict:
     import csv

@@ -39,6 +39,11 @@ class TeamPredictRequest(BaseModel):
     home_team: str = Field(min_length=1, max_length=128)
     away_team: str = Field(min_length=1, max_length=128)
 
+class CompareRequest(TeamPredictRequest):
+    home_odds: float = Field(gt=1)
+    draw_odds: float = Field(gt=1)
+    away_odds: float = Field(gt=1)
+
 @app.get("/health")
 async def health():
     return {"ok": True, "service":"FootballQuantAI","version":"0.4.0","history":history_summary()}
@@ -92,6 +97,31 @@ async def predict_team(request: TeamPredictRequest):
         result=poisson_elo_probabilities(stats["expected_goals_home"],stats["expected_goals_away"],stats["elo_home"],stats["elo_away"])
         return {"teams":stats,"prediction":result}
     except ValueError as exc: raise HTTPException(status_code=409,detail=str(exc))
+
+
+@app.post("/api/v1/predict/compare")
+async def predict_compare(request: CompareRequest):
+    try:
+        stats = team_strengths(request.home_team.strip(), request.away_team.strip())
+        model = poisson_elo_probabilities(
+            stats["expected_goals_home"], stats["expected_goals_away"],
+            stats["elo_home"], stats["elo_away"]
+        )
+        market = odds_probabilities(request.home_odds, request.draw_odds, request.away_odds)
+        differences = {
+            "home_win": round(model["home_win"] - market["home_win"], 4),
+            "draw": round(model["draw"] - market["draw"], 4),
+            "away_win": round(model["away_win"] - market["away_win"], 4),
+        }
+        return {
+            "teams": stats,
+            "model": model,
+            "market": market,
+            "model_minus_market": differences,
+            "note": "模型与市场概率分开展示；差值不是投注建议，模型尚未完成充分校准。",
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
 
 @app.post("/api/v1/predict")
 async def predict(request: OddsRequest):

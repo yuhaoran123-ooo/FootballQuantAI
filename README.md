@@ -73,7 +73,7 @@ The API accepts up to 5,000 rows per import request and upserts by `match_id`. T
 The current historical baseline estimates attack/defense from imported team goal averages and computes sequential Elo ratings. It then calculates score probabilities using an independent Poisson model. It is a transparent prototype, not a validated betting model. A chronological walk-forward backtest endpoint is implemented, but league-specific shrinkage, recency weighting, Dixon-Coles correction, probability calibration, and comparison against a market-odds baseline remain unfinished. Small, incomplete, mixed-competition, or inconsistent team-name datasets can distort estimates. Predictions are uncertain and are not betting guarantees.
 
 ## Android
-Open `android/` in Android Studio, configure the backend base URL in the app, then build the debug APK. The app uses Android 7 compatible APIs. The current Android screen still primarily lists fixtures; full team prediction and history-management screens remain to be built.
+Open `android/` in Android Studio, configure the backend base URL in the app, then build the debug APK. The app uses Android 7 compatible APIs. The Android app lists fixtures, shows the latest sync timestamp, refreshes fixtures every five minutes while in the foreground, lets the user tap a fixture to populate the teams, and compares the historical model probability with normalized market probability when all three 1X2 odds are available. Team-based prediction still requires imported historical results; history CSV import and detailed management are currently API-side rather than a full in-app workflow.
 
 
 ### Official Sporttery odds adapter

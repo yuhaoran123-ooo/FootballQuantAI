@@ -8,7 +8,9 @@ from .history import import_matches, history_summary, team_strengths, init_db, p
 from .fixture_store import init_fixture_store, record_fixture_sync, fixture_sync_status, fixture_odds_history
 from .history_provider import sync_openfootball_history
 
-app = FastAPI(title="FootballQuantAI API", version="0.6.0")\n_history_sync_task = None\n_history_sync_last = {"status": "starting", "source": "OpenFootball public-domain football.json"}
+app = FastAPI(title="FootballQuantAI API", version="0.6.0")
+_history_sync_task = None
+_history_sync_last = {"status": "starting", "source": "OpenFootball public-domain football.json"}
 
 async def _history_sync_loop():
     global _history_sync_last

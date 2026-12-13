@@ -41,7 +41,7 @@ API default port is 8000. Set `FOOTBALLQUANTAI_PORT` in root `.env` to change it
 - `GET /api/v1/fixtures?date=YYYY-MM-DD&refresh=true` — current fixture list.
 - `GET /api/v1/history/summary` — imported historical match count.
 - `POST /api/v1/history/import` — import completed matches (JSON).\n- `POST /api/v1/history/import-csv` — import a user-provided CSV text file (Football-Data-style Date/HomeTeam/AwayTeam/FTHG/FTAG columns).
-- `GET /api/v1/teams/strength?home_team=...&away_team=...` — historical team ratings.
+- `GET /api/v1/teams/strength?home_team=...&away_team=...` — historical team ratings.\n- `GET /api/v1/model/backtest?min_matches=5` — chronological walk-forward accuracy, Brier score, and log loss.
 - `POST /api/v1/predict/team` — team-based prediction from imported match history.
 - `POST /api/v1/predict` — normalize 1X2 market odds.
 - `POST /api/v1/predict/model` — calculate from caller-supplied expected goals and optional Elo ratings.

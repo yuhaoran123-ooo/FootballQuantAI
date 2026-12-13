@@ -33,3 +33,29 @@ def test_chinese_sporttery_names_resolve_to_openfootball_names():
     assert _resolve_team_name("巴萨", known) == "FC Barcelona"
     assert _resolve_team_name("埃因霍温", known) == "PSV Eindhoven"
     assert _resolve_team_name("葡萄牙体育", known) == "Sporting CP"
+
+
+def test_missing_league_file_is_not_counted_as_loaded():
+    import asyncio
+    import httpx
+    from app.history_provider import _fetch_league
+
+    async def run():
+        transport = httpx.MockTransport(lambda request: httpx.Response(404, request=request))
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await _fetch_league(client, "2026-27", "xx.9")
+
+    path, rows, error, exists = asyncio.run(run())
+    assert path == "2026-27/xx.9.json"
+    assert rows == []
+    assert error is None
+    assert exists is False
+
+
+def test_historical_competition_list_includes_second_tiers():
+    from app.history_provider import LEAGUES
+
+    assert "en.2" in LEAGUES
+    assert "de.2" in LEAGUES
+    assert "es.2" in LEAGUES
+    assert len(LEAGUES) >= 12

@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-SPORTTERY_URL = "https://webapi.sporttery.cn/gateway/uniform/football/getMatchListV1.qry"
+SPORTTERY_URL = "https://webapi.sporttery.cn/gateway/uniform/football/getMatchCalculatorV1.qry"
 SPORTTERY_PAGE = "https://m.sporttery.cn/mjc/jsq/zqspf/"
 CACHE_TTL_SECONDS = 60
 _cache: dict[str, Any] = {"at": 0.0, "fixtures": []}
@@ -67,6 +67,35 @@ def normalize_fixture(item: dict) -> dict | None:
     elif match_time:
         kickoff = str(match_time)
 
+    had = item.get("had") if isinstance(item.get("had"), dict) else {}
+    hhad = item.get("hhad") if isinstance(item.get("hhad"), dict) else {}
+
+    def odds_value(raw):
+        if isinstance(raw, dict):
+            raw = _first(raw, ("odds", "fixedBonus", "value", "bonus"))
+        try:
+            number = float(raw)
+            return number if number > 1 else None
+        except (TypeError, ValueError):
+            return None
+
+    had_odds = {
+        "home": odds_value(had.get("h")),
+        "draw": odds_value(had.get("d")),
+        "away": odds_value(had.get("a")),
+    }
+    if not all(value is not None for value in had_odds.values()):
+        had_odds = None
+
+    hhad_odds = {
+        "home": odds_value(hhad.get("h")),
+        "draw": odds_value(hhad.get("d")),
+        "away": odds_value(hhad.get("a")),
+        "goal_line": _first(hhad, ("goalLine", "goalLineValue")),
+    }
+    if not all(hhad_odds.get(key) is not None for key in ("home", "draw", "away")):
+        hhad_odds = None
+
     return {
         "match_id": str(match_id or ""),
         "match_no": str(match_no) if match_no is not None else None,
@@ -75,7 +104,9 @@ def normalize_fixture(item: dict) -> dict | None:
         "away_team": away,
         "kickoff": kickoff,
         "status": _first(item, ("matchStatus", "status", "matchState")),
-        "source": "Sporttery public gateway",
+        "odds_had": had_odds,
+        "odds_hhad": hhad_odds,
+        "source": "Sporttery public calculator gateway",
     }
 
 
@@ -126,8 +157,9 @@ async def fetch_fixtures(match_date: str | None = None, force: bool = False) -> 
                 "Accept": "application/json, text/plain, */*",
                 "Referer": SPORTTERY_PAGE,
                 "Origin": "https://m.sporttery.cn",
+                "Accept-Language": "zh-CN,zh;q=0.9",
             }
-            params = {"clientCode": "3001"}
+            params = {"channel": "c", "poolCode": "had,hhad"}
             try:
                 async with httpx.AsyncClient(
                     timeout=15, follow_redirects=True, headers=headers

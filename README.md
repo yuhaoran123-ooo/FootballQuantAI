@@ -15,7 +15,7 @@ The fixture adapter targets the public Sporttery uniform football match-list end
 `https://webapi.sporttery.cn/gateway/uniform/football/getMatchListV1.qry?clientCode=3001`.
 The endpoint response schema and access availability can change. The parser now supports the documented-in-practice `value.matchInfoList[].subMatchList[]` response shape and has fixture tests; however, live upstream access from the deployed environment still needs a real connectivity check. Errors are reported instead of fabricating matches. No anti-bot or access-control bypass is implemented.
 
-Historical results are currently imported through the API; automatic historical-result collection has not yet been connected. Import only completed matches from a source you are permitted to use. Check source licensing first: some free CSV archives explicitly prohibit commercial use and automated AI training/scraping.
+Historical results are synchronized automatically at backend startup and then daily from the public-domain OpenFootball football.json archive. The importer fetches the three latest seasons for available English, German, Spanish, French, Italian, Dutch and Portuguese divisions; it imports only matches with a full-time score, skips unplayed fixtures, and upserts by stable source ID. Coverage and freshness depend on upstream updates. Manual CSV/JSON import remains available. Source: https://github.com/openfootball/football.json.
 
 ## Backend local run
 ```bash

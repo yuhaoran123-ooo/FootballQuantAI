@@ -1,17 +1,20 @@
+from datetime import date
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
-
 from .provider import fetch_fixtures, ProviderError
 from .predictor import odds_probabilities, poisson_elo_probabilities
+from .history import import_matches, history_summary, team_strengths, init_db
 
-app = FastAPI(title="FootballQuantAI API", version="0.3.0")
+app = FastAPI(title="FootballQuantAI API", version="0.4.0")
 
+@app.on_event("startup")
+async def startup():
+    init_db()
 
 class OddsRequest(BaseModel):
     home_odds: float = Field(gt=1)
     draw_odds: float = Field(gt=1)
     away_odds: float = Field(gt=1)
-
 
 class ModelRequest(BaseModel):
     expected_goals_home: float = Field(gt=0.05, le=5.0)
@@ -19,49 +22,69 @@ class ModelRequest(BaseModel):
     elo_home: float | None = Field(default=None, ge=500, le=3000)
     elo_away: float | None = Field(default=None, ge=500, le=3000)
 
+class HistoricalMatch(BaseModel):
+    match_id: str = Field(min_length=1, max_length=128)
+    match_date: str
+    league: str | None = None
+    home_team: str = Field(min_length=1, max_length=128)
+    away_team: str = Field(min_length=1, max_length=128)
+    home_goals: int = Field(ge=0, le=30)
+    away_goals: int = Field(ge=0, le=30)
+    source: str | None = "manual_import"
+
+class HistoryImportRequest(BaseModel):
+    matches: list[HistoricalMatch] = Field(min_length=1, max_length=5000)
+
+class TeamPredictRequest(BaseModel):
+    home_team: str = Field(min_length=1, max_length=128)
+    away_team: str = Field(min_length=1, max_length=128)
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "service": "FootballQuantAI", "version": "0.3.0"}
-
+    return {"ok": True, "service":"FootballQuantAI","version":"0.4.0","history":history_summary()}
 
 @app.get("/api/v1/fixtures")
-async def fixtures(
-    date: str | None = Query(default=None, description="比赛日期 YYYY-MM-DD"),
-    refresh: bool = Query(default=False, description="强制刷新数据缓存"),
-):
+async def fixtures(date: str | None = Query(default=None), refresh: bool = Query(default=False)):
     try:
-        data = await fetch_fixtures(date, force=refresh)
-        return {
-            "count": len(data),
-            "source": "Sporttery public gateway",
-            "cached_for_seconds": 60,
-            "fixtures": data,
-        }
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except ProviderError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+        data=await fetch_fixtures(date,force=refresh)
+        return {"count":len(data),"source":"Sporttery public gateway","cached_for_seconds":60,"fixtures":data}
+    except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc))
+    except ProviderError as exc: raise HTTPException(status_code=502,detail=str(exc))
 
+@app.get("/api/v1/history/summary")
+async def get_history_summary():
+    return history_summary()
+
+@app.post("/api/v1/history/import")
+async def history_import(request: HistoryImportRequest):
+    rows=[]
+    for item in request.matches:
+        try: date.fromisoformat(item.match_date[:10])
+        except ValueError: raise HTTPException(status_code=400,detail=f"无效比赛日期：{item.match_date}")
+        if item.home_team.strip()==item.away_team.strip():
+            raise HTTPException(status_code=400,detail="主队和客队不能相同")
+        rows.append(item.model_dump())
+    return import_matches(rows)
+
+@app.get("/api/v1/teams/strength")
+async def team_strength(home_team: str, away_team: str):
+    try: return team_strengths(home_team.strip(),away_team.strip())
+    except ValueError as exc: raise HTTPException(status_code=409,detail=str(exc))
+
+@app.post("/api/v1/predict/team")
+async def predict_team(request: TeamPredictRequest):
+    try:
+        stats=team_strengths(request.home_team.strip(),request.away_team.strip())
+        result=poisson_elo_probabilities(stats["expected_goals_home"],stats["expected_goals_away"],stats["elo_home"],stats["elo_away"])
+        return {"teams":stats,"prediction":result}
+    except ValueError as exc: raise HTTPException(status_code=409,detail=str(exc))
 
 @app.post("/api/v1/predict")
 async def predict(request: OddsRequest):
-    try:
-        return odds_probabilities(
-            request.home_odds, request.draw_odds, request.away_odds
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
+    try: return odds_probabilities(request.home_odds,request.draw_odds,request.away_odds)
+    except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc))
 
 @app.post("/api/v1/predict/model")
 async def predict_model(request: ModelRequest):
-    try:
-        return poisson_elo_probabilities(
-            request.expected_goals_home,
-            request.expected_goals_away,
-            request.elo_home,
-            request.elo_away,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    try: return poisson_elo_probabilities(request.expected_goals_home,request.expected_goals_away,request.elo_home,request.elo_away)
+    except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc))

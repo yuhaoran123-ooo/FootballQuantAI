@@ -72,3 +72,10 @@ The current historical baseline estimates attack/defense from imported team goal
 
 ## Android
 Open `android/` in Android Studio, configure the backend base URL in the app, then build the debug APK. The app uses Android 7 compatible APIs. The current Android screen still primarily lists fixtures; full team prediction and history-management screens remain to be built.
+
+
+### Official Sporttery odds adapter
+
+The fixture provider now requests the uniform football calculator endpoint with `channel=c` and `poolCode=had,hhad`. When the upstream response includes valid `had` values (`h/d/a`), the API exposes them as `odds_had.home/draw/away`; handicap values are exposed separately as `odds_hhad` with the original `goal_line`. Missing or malformed odds remain null and are never filled with estimates. The Android fixture list displays official fixed odds only when the API returns all three valid values.
+
+This adapter follows publicly observable response examples from community-maintained technical references, not a guaranteed official developer contract. Live reachability and field stability must be verified from the actual deployment network; the endpoint may block some regions or change its schema. Do not describe the data as verified real-time until a live server check succeeds.

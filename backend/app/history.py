@@ -85,7 +85,7 @@ def parse_results_csv(content: str) -> dict:
     import io
     from datetime import datetime
 
-    reader = csv.DictReader(io.StringIO(content.lstrip("\\ufeff")))
+    reader = csv.DictReader(io.StringIO(content.lstrip(chr(65279))))
     if not reader.fieldnames:
         raise ValueError("CSV 文件为空或缺少表头")
     aliases = {

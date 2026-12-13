@@ -1,0 +1,9 @@
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+backend/.venv/
+backend/__pycache__/
+*.pyc
+.env

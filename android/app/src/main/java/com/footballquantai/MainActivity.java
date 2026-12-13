@@ -28,6 +28,9 @@ public class MainActivity extends Activity {
     private TextView predictionResult;
     private TextView modelStatus;
     private TextView syncStatus;
+    private JSONObject selectedHadOdds;
+    private String selectedHomeTeam = "";
+    private String selectedAwayTeam = "";
     private final Handler refreshHandler = new Handler(Looper.getMainLooper());
     private final Runnable periodicRefresh = new Runnable() {
         @Override public void run() {
@@ -178,6 +181,19 @@ public class MainActivity extends Activity {
                             "\n" + item.optString("kickoff", "开赛时间待提供") + oddsText);
                         row.setTextSize(16);
                         row.setPadding(8, 18, 8, 18);
+                        final String fixtureHome = item.optString("home_team");
+                        final String fixtureAway = item.optString("away_team");
+                        final JSONObject fixtureOdds = hadOdds;
+                        row.setOnClickListener(v -> {
+                            homeTeamInput.setText(fixtureHome);
+                            awayTeamInput.setText(fixtureAway);
+                            selectedHomeTeam = fixtureHome;
+                            selectedAwayTeam = fixtureAway;
+                            selectedHadOdds = fixtureOdds;
+                            status.setText(fixtureOdds == null
+                                ? "已选择赛事；无完整竞彩赔率，将仅运行历史模型"
+                                : "已选择赛事；点击预测可同时比较历史模型与竞彩市场概率");
+                        });
                         list.addView(row);
                         View line = new View(this);
                         line.setBackgroundColor(0xffdddddd);
@@ -214,7 +230,10 @@ public class MainActivity extends Activity {
         executor.execute(() -> {
             HttpURLConnection connection = null;
             try {
-                URL url = new URL(baseUrl + "/api/v1/predict/team");
+                boolean compareMarket = selectedHadOdds != null &&
+                    home.equals(selectedHomeTeam) && away.equals(selectedAwayTeam);
+                URL url = new URL(baseUrl + (compareMarket
+                    ? "/api/v1/predict/compare" : "/api/v1/predict/team"));
                 connection = (HttpURLConnection) url.openConnection();
                 connection.setConnectTimeout(10000);
                 connection.setReadTimeout(15000);
@@ -224,6 +243,11 @@ public class MainActivity extends Activity {
                 JSONObject request = new JSONObject();
                 request.put("home_team", home);
                 request.put("away_team", away);
+                if (compareMarket) {
+                    request.put("home_odds", selectedHadOdds.optDouble("home"));
+                    request.put("draw_odds", selectedHadOdds.optDouble("draw"));
+                    request.put("away_odds", selectedHadOdds.optDouble("away"));
+                }
                 byte[] body = request.toString().getBytes("UTF-8");
                 connection.getOutputStream().write(body);
                 int code = connection.getResponseCode();
@@ -236,19 +260,38 @@ public class MainActivity extends Activity {
                 String responseText = out.toString("UTF-8");
                 if (code != 200) throw new Exception("HTTP " + code + "：" + responseText);
                 JSONObject payload = new JSONObject(responseText);
-                JSONObject prediction = payload.getJSONObject("prediction");
                 JSONObject teams = payload.getJSONObject("teams");
+                JSONObject prediction = compareMarket
+                    ? payload.getJSONObject("model") : payload.getJSONObject("prediction");
                 String result = home + " VS " + away +
+                    "\n历史模型概率" +
                     "\n主胜：" + prediction.optDouble("home_win") * 100 + "%" +
                     "\n平局：" + prediction.optDouble("draw") * 100 + "%" +
                     "\n客胜：" + prediction.optDouble("away_win") * 100 + "%" +
                     "\n预期进球：" + teams.optDouble("expected_goals_home") + " - " +
                     teams.optDouble("expected_goals_away") +
-                    "\nElo：" + teams.optDouble("elo_home") + " / " + teams.optDouble("elo_away") +
-                    "\n回测状态：需在服务端导入真实历史数据后查看。";
+                    "\nElo：" + teams.optDouble("elo_home") + " / " + teams.optDouble("elo_away");
+                if (compareMarket) {
+                    JSONObject market = payload.getJSONObject("market");
+                    JSONObject diff = payload.getJSONObject("model_minus_market");
+                    result += "\n\n竞彩市场归一化概率" +
+                        "\n主胜：" + market.optDouble("home_win") * 100 + "%" +
+                        "\n平局：" + market.optDouble("draw") * 100 + "%" +
+                        "\n客胜：" + market.optDouble("away_win") * 100 + "%" +
+                        "\n\n模型 - 市场差值" +
+                        "\n主胜：" + diff.optDouble("home_win") * 100 + "个百分点" +
+                        "\n平局：" + diff.optDouble("draw") * 100 + "个百分点" +
+                        "\n客胜：" + diff.optDouble("away_win") * 100 + "个百分点";
+                } else {
+                    result += "\n当前未选择带完整赔率的赛事，未进行市场概率比较。";
+                }
+                result += "\n\n注意：模型尚未充分校准，概率不代表赛果保证。";
+                final String displayResult = result;
                 runOnUiThread(() -> {
-                    predictionResult.setText(result);
-                    status.setText("模型计算完成（仅供概率参考）");
+                    predictionResult.setText(displayResult);
+                    status.setText(compareMarket
+                        ? "模型与竞彩市场概率对比完成"
+                        : "历史模型计算完成（仅供概率参考）");
                 });
             } catch (Exception e) {
                 String message = e.getMessage();

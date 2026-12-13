@@ -22,3 +22,14 @@ def test_parse_openfootball_imports_only_completed_valid_matches():
 def test_season_starts_for_winter_and_summer():
     assert season_starts(date(2026, 12, 13)) == [2026, 2025, 2024]
     assert season_starts(date(2026, 3, 1)) == [2025, 2024, 2023]
+
+
+def test_chinese_sporttery_names_resolve_to_openfootball_names():
+    from app.history import _resolve_team_name
+
+    known = {"Arsenal FC", "Manchester City FC", "FC Barcelona", "PSV Eindhoven", "Sporting CP"}
+    assert _resolve_team_name("阿森纳", known) == "Arsenal FC"
+    assert _resolve_team_name("曼城", known) == "Manchester City FC"
+    assert _resolve_team_name("巴萨", known) == "FC Barcelona"
+    assert _resolve_team_name("埃因霍温", known) == "PSV Eindhoven"
+    assert _resolve_team_name("葡萄牙体育", known) == "Sporting CP"

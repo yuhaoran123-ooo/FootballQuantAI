@@ -7,7 +7,7 @@ Android football 1X2 probability assistant with a FastAPI data service.
 - FastAPI public-data adapter for China Sports Lottery fixtures, with SQLite fixture sync status and odds-change snapshots.
 - Market-implied probability baseline.
 - Independent-score Poisson model, with optional Elo adjustment.
-- Automatic daily historical results sync from the public-domain OpenFootball JSON archive (three latest seasons, eight leagues), with SQLite storage, team attack/defense estimates, and sequential Elo ratings.
+- Automatic daily historical results sync from the public-domain OpenFootball JSON archive (three latest seasons, up to 14 major first- and second-tier competitions), with SQLite storage, team attack/defense estimates, and sequential Elo ratings.
 - GitHub Actions backend tests and Android debug APK build.
 
 ## Data source status
@@ -15,7 +15,7 @@ The fixture adapter targets the public Sporttery uniform football match-list end
 `https://webapi.sporttery.cn/gateway/uniform/football/getMatchListV1.qry?clientCode=3001`.
 The endpoint response schema and access availability can change. The parser now supports the documented-in-practice `value.matchInfoList[].subMatchList[]` response shape and has fixture tests; however, live upstream access from the deployed environment still needs a real connectivity check. Errors are reported instead of fabricating matches. No anti-bot or access-control bypass is implemented.
 
-Historical results are synchronized automatically at backend startup and then daily from the public-domain OpenFootball football.json archive. The importer fetches the three latest seasons for available English, German, Spanish, French, Italian, Dutch and Portuguese divisions; it imports only matches with a full-time score, skips unplayed fixtures, and upserts by stable source ID. Coverage and freshness depend on upstream updates. Manual CSV/JSON import remains available. Source: https://github.com/openfootball/football.json.
+Historical results are synchronized automatically at backend startup and then daily from the public-domain OpenFootball football.json archive. The importer fetches the three latest seasons for up to 14 major competitions: English (four tiers), German, Spanish, Italian and French (first and second tiers), Dutch and Portuguese top divisions; it imports only matches with a full-time score, skips unplayed fixtures, and upserts by stable source ID. Coverage and freshness depend on upstream updates. Manual CSV/JSON import remains available. Source: https://github.com/openfootball/football.json.
 
 ## Backend local run
 ```bash

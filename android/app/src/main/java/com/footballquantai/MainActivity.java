@@ -117,7 +117,17 @@ public class MainActivity extends Activity {
         modelCheck.setOnClickListener(v -> loadModelStats());
         setContentView(root);
         if (!preferences.getString("base_url", "").trim().isEmpty()) loadFixtures();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        refreshHandler.removeCallbacks(periodicRefresh);
         refreshHandler.postDelayed(periodicRefresh, 5 * 60 * 1000L);
+    }
+
+    @Override protected void onPause() {
+        refreshHandler.removeCallbacks(periodicRefresh);
+        super.onPause();
     }
 
     private void loadFixtures() {

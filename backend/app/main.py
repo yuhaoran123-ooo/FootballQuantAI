@@ -72,7 +72,7 @@ class CompareRequest(TeamPredictRequest):
 @app.get("/health")
 async def health():
     return {"ok": True, "service":"FootballQuantAI","version":"0.6.0",
-            "history":history_summary(),"fixture_sync":fixture_sync_status()}
+            "history":history_summary(),"fixture_sync":fixture_sync_status(),"history_auto_sync":_history_sync_last}
 
 @app.get("/api/v1/fixtures")
 async def fixtures(date: str | None = Query(default=None), refresh: bool = Query(default=False)):

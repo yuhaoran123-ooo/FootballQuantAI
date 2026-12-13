@@ -46,7 +46,7 @@ def normalize_fixture(item: dict) -> dict | None:
     }
 
 async def fetch_fixtures(date: str | None = None) -> list[dict]:
-    params = {"幂": "1"}
+    params = {}
     if date:
         params["matchDate"] = date
     headers = {"User-Agent": "FootballQuantAI/0.1 (public fixture reader)", "Accept": "application/json"}

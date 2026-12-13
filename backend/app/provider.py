@@ -7,7 +7,8 @@ from typing import Any
 
 import httpx
 
-SPORTTERY_URL = "https://webapi.sporttery.cn/gateway/jc/football/getMatchListV1.qry"
+SPORTTERY_URL = "https://webapi.sporttery.cn/gateway/uniform/football/getMatchListV1.qry"
+SPORTTERY_PAGE = "https://m.sporttery.cn/mjc/jsq/zqspf/"
 CACHE_TTL_SECONDS = 60
 _cache: dict[str, Any] = {"at": 0.0, "fixtures": []}
 _cache_lock = asyncio.Lock()
@@ -37,7 +38,7 @@ def _first(item: dict, keys: tuple[str, ...]):
 
 def _team_name(value: Any) -> str | None:
     if isinstance(value, dict):
-        value = _first(value, ("name", "teamName", "team_name", "shortName"))
+        value = _first(value, ("name", "teamName", "team_name", "shortName", "allName"))
     if value is None:
         return None
     text = str(value).strip()
@@ -55,24 +56,49 @@ def normalize_fixture(item: dict) -> dict | None:
         return None
 
     match_id = _first(item, ("matchId", "matchCode", "id", "match_id"))
-    match_no = _first(item, ("matchNum", "matchNo", "leagueMatchNum", "match_no"))
-    kickoff = _first(item, (
-        "matchDate", "matchTime", "startTime", "matchDateTime", "match_date"
-    ))
+    match_no = _first(item, ("matchNumStr", "matchNum", "matchNo", "leagueMatchNum", "match_no"))
+    match_date = _first(item, ("businessDate", "matchDate", "match_date"))
+    match_time = _first(item, ("matchTime", "startTime", "kickoffTime"))
+    kickoff = None
+    if match_date and match_time:
+        kickoff = f"{str(match_date)[:10]} {match_time}"
+    elif match_date:
+        kickoff = str(match_date)
+    elif match_time:
+        kickoff = str(match_time)
+
     return {
         "match_id": str(match_id or ""),
         "match_no": str(match_no) if match_no is not None else None,
-        "league": _first(item, ("leagueName", "league", "competitionName")),
+        "league": _first(item, ("leagueAllName", "leagueName", "league", "competitionName")),
         "home_team": home,
         "away_team": away,
-        "kickoff": str(kickoff) if kickoff is not None else None,
-        "status": _first(item, ("matchStatus", "status")),
+        "kickoff": kickoff,
+        "status": _first(item, ("matchStatus", "status", "matchState")),
+        "source": "Sporttery public gateway",
     }
 
 
 def _extract_fixtures(payload: Any) -> list[dict]:
+    if isinstance(payload, dict) and payload.get("success") is False:
+        raise ProviderError(f"竞彩网接口返回失败：{payload.get('errorCode') or payload.get('message') or 'unknown'}")
+
+    # Official match-list response commonly nests records at
+    # value.matchInfoList[].subMatchList[]. Keep a recursive fallback for schema changes.
+    value = payload.get("value") if isinstance(payload, dict) else None
+    match_groups = value.get("matchInfoList") if isinstance(value, dict) else None
+    candidates = []
+    if isinstance(match_groups, list):
+        for group in match_groups:
+            if isinstance(group, dict) and isinstance(group.get("subMatchList"), list):
+                candidates.extend(group["subMatchList"])
+    if not candidates:
+        candidates = list(_walk(payload))
+
     unique: dict[str, dict] = {}
-    for candidate in _walk(payload):
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
         fixture = normalize_fixture(candidate)
         if not fixture:
             continue
@@ -96,15 +122,17 @@ async def fetch_fixtures(match_date: str | None = None, force: bool = False) -> 
             fixtures = list(_cache["fixtures"])
         else:
             headers = {
-                "User-Agent": "Mozilla/5.0 (compatible; FootballQuantAI/0.1)",
+                "User-Agent": "Mozilla/5.0 (compatible; FootballQuantAI/0.4)",
                 "Accept": "application/json, text/plain, */*",
-                "Referer": "https://www.sporttery.cn/",
+                "Referer": SPORTTERY_PAGE,
+                "Origin": "https://m.sporttery.cn",
             }
+            params = {"clientCode": "3001"}
             try:
                 async with httpx.AsyncClient(
                     timeout=15, follow_redirects=True, headers=headers
                 ) as client:
-                    response = await client.get(SPORTTERY_URL)
+                    response = await client.get(SPORTTERY_URL, params=params)
                     response.raise_for_status()
                     payload = response.json()
             except (httpx.HTTPError, ValueError) as exc:

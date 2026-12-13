@@ -1,17 +1,38 @@
 from datetime import date as date_type
+import asyncio
 from fastapi import FastAPI, HTTPException, Query, Body
 from pydantic import BaseModel, Field
 from .provider import fetch_fixtures, ProviderError
 from .predictor import odds_probabilities, poisson_elo_probabilities
 from .history import import_matches, history_summary, team_strengths, init_db, parse_results_csv, walk_forward_backtest
 from .fixture_store import init_fixture_store, record_fixture_sync, fixture_sync_status, fixture_odds_history
+from .history_provider import sync_openfootball_history
 
-app = FastAPI(title="FootballQuantAI API", version="0.5.0")
+app = FastAPI(title="FootballQuantAI API", version="0.6.0")\n_history_sync_task = None\n_history_sync_last = {"status": "starting", "source": "OpenFootball public-domain football.json"}
+
+async def _history_sync_loop():
+    global _history_sync_last
+    while True:
+        try:
+            result = await sync_openfootball_history()
+            _history_sync_last = {"status": "success", "last_success_at": date_type.today().isoformat(), **result}
+        except Exception as exc:
+            _history_sync_last = {"status": "error", "error": str(exc), "source": "OpenFootball public-domain football.json"}
+        await asyncio.sleep(24 * 60 * 60)
+
 
 @app.on_event("startup")
 async def startup():
+    global _history_sync_task
     init_db()
     init_fixture_store()
+    _history_sync_task = asyncio.create_task(_history_sync_loop())
+
+
+@app.on_event("shutdown")
+async def shutdown():
+    if _history_sync_task:
+        _history_sync_task.cancel()
 
 class OddsRequest(BaseModel):
     home_odds: float = Field(gt=1)
@@ -80,7 +101,19 @@ async def fixtures_odds_history(match_id: str, limit: int = Query(default=50, ge
 
 @app.get("/api/v1/history/summary")
 async def get_history_summary():
-    return history_summary()
+    return {**history_summary(), "automatic_sync": _history_sync_last}
+
+
+@app.post("/api/v1/history/sync")
+async def history_sync_now():
+    global _history_sync_last
+    try:
+        result = await sync_openfootball_history()
+        _history_sync_last = {"status": "success", "last_success_at": date_type.today().isoformat(), **result}
+        return {"history": history_summary(), "sync": _history_sync_last}
+    except Exception as exc:
+        _history_sync_last = {"status": "error", "error": str(exc), "source": "OpenFootball public-domain football.json"}
+        raise HTTPException(status_code=502, detail=str(exc))
 
 @app.post("/api/v1/history/import")
 async def history_import(request: HistoryImportRequest):

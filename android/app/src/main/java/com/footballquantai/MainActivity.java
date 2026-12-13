@@ -10,6 +10,9 @@ import android.net.Uri;
 import android.view.View;
 import android.view.Gravity;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.widget.Button;
@@ -32,6 +35,7 @@ public class MainActivity extends Activity {
     private EditText homeTeamInput;
     private EditText awayTeamInput;
     private TextView predictionResult;
+    private ProbabilityChartView probabilityChart;
     private TextView modelStatus;
     private TextView syncStatus;
     private JSONObject selectedHadOdds;
@@ -122,6 +126,11 @@ public class MainActivity extends Activity {
         predictionResult = makeText("选择上方带赔率赛事，可直接计算市场隐含概率。历史模型需要足够的真实完赛数据。", 14, 0xffdce6f4, false);
         predictionResult.setPadding(0, dp(14), 0, dp(4));
         predictCard.addView(predictionResult);
+        probabilityChart = new ProbabilityChartView(this);
+        probabilityChart.setVisibility(View.GONE);
+        LinearLayout.LayoutParams chartLp = new LinearLayout.LayoutParams(-1, dp(126));
+        chartLp.topMargin = dp(8);
+        predictCard.addView(probabilityChart, chartLp);
         content.addView(predictCard, sectionLp());
 
         LinearLayout toolsCard = card(panel);
@@ -379,6 +388,11 @@ public class MainActivity extends Activity {
                 final String displayResult = result;
                 runOnUiThread(() -> {
                     predictionResult.setText(displayResult);
+                    probabilityChart.setProbabilities(
+                        prediction.optDouble("home_win"),
+                        prediction.optDouble("draw"),
+                        prediction.optDouble("away_win"));
+                    probabilityChart.setVisibility(View.VISIBLE);
                     status.setText(hasModel ? "历史模型与市场概率计算完成" :
                         "市场赔率概率计算完成；历史模型数据不足");
                 });
@@ -533,6 +547,54 @@ public class MainActivity extends Activity {
             return new JSONObject(response);
         } finally {
             if (connection != null) connection.disconnect();
+        }
+    }
+
+
+    private class ProbabilityChartView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final String[] labels = {"主胜", "平局", "客胜"};
+        private final int[] colors = {0xff19b98b, 0xffffbd59, 0xff6c9eff};
+        private final double[] values = {0, 0, 0};
+
+        ProbabilityChartView(android.content.Context context) { super(context); }
+
+        void setProbabilities(double home, double draw, double away) {
+            values[0] = clamp(home); values[1] = clamp(draw); values[2] = clamp(away);
+            invalidate();
+        }
+
+        private double clamp(double value) {
+            return Math.max(0, Math.min(1, value));
+        }
+
+        private float dp(float value) {
+            return value * getResources().getDisplayMetrics().density;
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float left = dp(2), right = getWidth() - dp(2);
+            paint.setColor(0xff9aabc4); paint.setTextSize(dp(11)); paint.setTypeface(Typeface.DEFAULT_BOLD);
+            canvas.drawText("胜平负概率分布", left, dp(14), paint);
+            float labelWidth = dp(36), valueWidth = dp(52);
+            float barLeft = left + labelWidth, barRight = right - valueWidth;
+            for (int i = 0; i < 3; i++) {
+                float y = dp(35 + i * 29);
+                paint.setColor(0xffdce6f4); paint.setTextSize(dp(12)); paint.setTypeface(Typeface.DEFAULT);
+                canvas.drawText(labels[i], left, y + dp(4), paint);
+                paint.setColor(0xff26354b);
+                RectF track = new RectF(barLeft, y - dp(5), barRight, y + dp(5));
+                canvas.drawRoundRect(track, dp(5), dp(5), paint);
+                paint.setColor(colors[i]);
+                RectF fill = new RectF(barLeft, y - dp(5),
+                    barLeft + (barRight - barLeft) * (float) values[i], y + dp(5));
+                canvas.drawRoundRect(fill, dp(5), dp(5), paint);
+                paint.setColor(colors[i]); paint.setTextSize(dp(12)); paint.setTypeface(Typeface.DEFAULT_BOLD);
+                paint.setTextAlign(Paint.Align.RIGHT);
+                canvas.drawText(String.format(java.util.Locale.US, "%.1f%%", values[i] * 100), right, y + dp(4), paint);
+                paint.setTextAlign(Paint.Align.LEFT);
+            }
         }
     }
 

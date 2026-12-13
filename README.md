@@ -15,7 +15,7 @@ The fixture adapter targets the public Sporttery gateway endpoint:
 `https://webapi.sporttery.cn/gateway/jc/football/getMatchListV1.qry`.
 The endpoint response schema and access availability can change. Live upstream access and field mapping have not yet been verified against a stable production response. Errors are reported instead of fabricating matches. No anti-bot or access-control bypass is implemented.
 
-Historical results are currently imported through the API; automatic historical-result collection has not yet been connected. Import only completed matches from a source you are permitted to use.
+Historical results are currently imported through the API; automatic historical-result collection has not yet been connected. Import only completed matches from a source you are permitted to use. Check source licensing first: some free CSV archives explicitly prohibit commercial use and automated AI training/scraping.
 
 ## Backend local run
 ```bash
@@ -40,8 +40,10 @@ API default port is 8000. Set `FOOTBALLQUANTAI_PORT` in root `.env` to change it
 - `GET /health` — service and history summary.
 - `GET /api/v1/fixtures?date=YYYY-MM-DD&refresh=true` — current fixture list.
 - `GET /api/v1/history/summary` — imported historical match count.
-- `POST /api/v1/history/import` — import completed matches (JSON).\n- `POST /api/v1/history/import-csv` — import a user-provided CSV text file (Football-Data-style Date/HomeTeam/AwayTeam/FTHG/FTAG columns).
-- `GET /api/v1/teams/strength?home_team=...&away_team=...` — historical team ratings.\n- `GET /api/v1/model/backtest?min_matches=5` — chronological walk-forward accuracy, Brier score, and log loss.
+- `POST /api/v1/history/import` — import completed matches (JSON).
+- `POST /api/v1/history/import-csv` — import a user-provided CSV text file (Football-Data-style Date/HomeTeam/AwayTeam/FTHG/FTAG columns).
+- `GET /api/v1/teams/strength?home_team=...&away_team=...` — historical team ratings.
+- `GET /api/v1/model/backtest?min_matches=5` — chronological walk-forward accuracy, Brier score, and log loss.
 - `POST /api/v1/predict/team` — team-based prediction from imported match history.
 - `POST /api/v1/predict` — normalize 1X2 market odds.
 - `POST /api/v1/predict/model` — calculate from caller-supplied expected goals and optional Elo ratings.
@@ -66,7 +68,7 @@ API default port is 8000. Set `FOOTBALLQUANTAI_PORT` in root `.env` to change it
 The API accepts up to 5,000 rows per import request and upserts by `match_id`. Team-based prediction requires at least five recorded matches per team.
 
 ## Model limitations
-The current historical baseline estimates attack/defense from imported team goal averages and computes sequential Elo ratings. It then calculates score probabilities using an independent Poisson model. It is a transparent prototype, not a validated betting model: no league-specific shrinkage, recency weighting, Dixon-Coles correction, probability calibration, or walk-forward backtest is implemented yet. Small, incomplete, mixed-competition, or inconsistent team-name datasets can distort estimates. Predictions are uncertain and are not betting guarantees.
+The current historical baseline estimates attack/defense from imported team goal averages and computes sequential Elo ratings. It then calculates score probabilities using an independent Poisson model. It is a transparent prototype, not a validated betting model. A chronological walk-forward backtest endpoint is implemented, but league-specific shrinkage, recency weighting, Dixon-Coles correction, probability calibration, and comparison against a market-odds baseline remain unfinished. Small, incomplete, mixed-competition, or inconsistent team-name datasets can distort estimates. Predictions are uncertain and are not betting guarantees.
 
 ## Android
 Open `android/` in Android Studio, configure the backend base URL in the app, then build the debug APK. The app uses Android 7 compatible APIs. The current Android screen still primarily lists fixtures; full team prediction and history-management screens remain to be built.

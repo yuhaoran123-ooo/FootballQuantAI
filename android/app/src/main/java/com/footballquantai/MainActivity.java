@@ -3,6 +3,8 @@ package com.footballquantai;
 import android.app.Activity;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -25,6 +27,16 @@ public class MainActivity extends Activity {
     private EditText awayTeamInput;
     private TextView predictionResult;
     private TextView modelStatus;
+    private TextView syncStatus;
+    private final Handler refreshHandler = new Handler(Looper.getMainLooper());
+    private final Runnable periodicRefresh = new Runnable() {
+        @Override public void run() {
+            if (!isFinishing() && !preferences.getString("base_url", "").trim().isEmpty()) {
+                loadFixtures();
+            }
+            refreshHandler.postDelayed(this, 5 * 60 * 1000L);
+        }
+    };
     private SharedPreferences preferences;
 
     @Override public void onCreate(Bundle state) {
@@ -59,8 +71,11 @@ public class MainActivity extends Activity {
         });
 
         Button refresh = new Button(this);
-        refresh.setText("刷新体彩赛事");
+        refresh.setText("立即刷新体彩赛事");
         root.addView(refresh);
+        syncStatus = new TextView(this);
+        syncStatus.setText("数据同步状态：尚未同步");
+        root.addView(syncStatus);
 
         TextView predictTitle = new TextView(this);
         predictTitle.setText("历史数据球队预测");
@@ -101,6 +116,8 @@ public class MainActivity extends Activity {
         predict.setOnClickListener(v -> predictTeams());
         modelCheck.setOnClickListener(v -> loadModelStats());
         setContentView(root);
+        if (!preferences.getString("base_url", "").trim().isEmpty()) loadFixtures();
+        refreshHandler.postDelayed(periodicRefresh, 5 * 60 * 1000L);
     }
 
     private void loadFixtures() {
@@ -113,7 +130,7 @@ public class MainActivity extends Activity {
         executor.execute(() -> {
             HttpURLConnection connection = null;
             try {
-                URL url = new URL(baseUrl + "/api/v1/fixtures");
+                URL url = new URL(baseUrl + "/api/v1/fixtures?refresh=true");
                 connection = (HttpURLConnection) url.openConnection();
                 connection.setConnectTimeout(10000);
                 connection.setReadTimeout(15000);
@@ -127,7 +144,10 @@ public class MainActivity extends Activity {
                 while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
                 JSONObject payload = new JSONObject(out.toString("UTF-8"));
                 JSONArray fixtures = payload.optJSONArray("fixtures");
+                String lastSync = payload.optString("last_success_at", "时间未知");
                 runOnUiThread(() -> {
+                    syncStatus.setText("数据源：体彩公开接口\n最近成功同步：" + lastSync +
+                        "\n当前赛事：" + (fixtures == null ? 0 : fixtures.length()) + " 场；前台每5分钟自动刷新");
                     list.removeAllViews();
                     int count = fixtures == null ? 0 : fixtures.length();
                     status.setText("获取到 " + count + " 场赛事");
@@ -156,8 +176,11 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 String message = e.getMessage();
-                runOnUiThread(() -> status.setText("获取失败：" + message +
-                    "\n请检查服务端地址、网络和数据源状态。"));
+                runOnUiThread(() -> {
+                    status.setText("获取失败：" + message +
+                        "\n请检查服务端地址、网络和数据源状态。");
+                    syncStatus.setText("数据同步失败：保留上次显示；请检查服务器和体彩接口连通性。");
+                });
             } finally {
                 if (connection != null) connection.disconnect();
             }
@@ -293,6 +316,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         super.onDestroy();
+        refreshHandler.removeCallbacks(periodicRefresh);
         executor.shutdownNow();
     }
 }

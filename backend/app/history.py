@@ -26,14 +26,14 @@ CHINESE_TEAM_ALIASES = {
     "那不勒斯": "napoli", "罗马": "roma", "拉齐奥": "lazio", "亚特兰大": "atalanta",
     "巴黎圣日耳曼": "parissaintgermain", "巴黎": "parissaintgermain", "马赛": "marseille",
     "里昂": "lyon", "摩纳哥": "monaco", "里尔": "lille", "尼斯": "nice",
-    "阿贾克斯": "ajax", "埃因霍温": "psv", "PSV埃因霍温": "psv", "费耶诺德": "feyenoord",
+    "阿贾克斯": "ajax", "埃因霍温": "psveindhoven", "PSV埃因霍温": "psveindhoven", "费耶诺德": "feyenoord",
     "本菲卡": "benfica", "波尔图": "porto", "葡萄牙体育": "sporting", "里斯本竞技": "sporting",
 }
 
 
 def _normalized_team_name(value: str) -> str:
     value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii").casefold()
-    value = re.sub(r"\\b(football club|fc|afc|cf|sc|ac|as|ssc|sv|vfb|bsc|fsv)\\b", " ", value)
+    value = re.sub(r"\b(football club|fc|afc|cf|sc|ac|as|ssc|sv|vfb|bsc|fsv|cp)\b", " ", value)
     return re.sub(r"[^a-z0-9]", "", value)
 
 

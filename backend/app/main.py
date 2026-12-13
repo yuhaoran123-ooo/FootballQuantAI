@@ -4,12 +4,14 @@ from pydantic import BaseModel, Field
 from .provider import fetch_fixtures, ProviderError
 from .predictor import odds_probabilities, poisson_elo_probabilities
 from .history import import_matches, history_summary, team_strengths, init_db, parse_results_csv, walk_forward_backtest
+from .fixture_store import init_fixture_store, record_fixture_sync, fixture_sync_status, fixture_odds_history
 
-app = FastAPI(title="FootballQuantAI API", version="0.4.0")
+app = FastAPI(title="FootballQuantAI API", version="0.5.0")
 
 @app.on_event("startup")
 async def startup():
     init_db()
+    init_fixture_store()
 
 class OddsRequest(BaseModel):
     home_odds: float = Field(gt=1)
@@ -46,15 +48,35 @@ class CompareRequest(TeamPredictRequest):
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "service":"FootballQuantAI","version":"0.4.0","history":history_summary()}
+    return {"ok": True, "service":"FootballQuantAI","version":"0.5.0",
+            "history":history_summary(),"fixture_sync":fixture_sync_status()}
 
 @app.get("/api/v1/fixtures")
 async def fixtures(date: str | None = Query(default=None), refresh: bool = Query(default=False)):
     try:
-        data=await fetch_fixtures(date,force=refresh)
-        return {"count":len(data),"source":"Sporttery public gateway","cached_for_seconds":60,"fixtures":data}
-    except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc))
-    except ProviderError as exc: raise HTTPException(status_code=502,detail=str(exc))
+        all_data = await fetch_fixtures(None, force=refresh)
+        sync = record_fixture_sync(all_data)
+        data = all_data
+        if date:
+            try:
+                date.fromisoformat(date)
+            except ValueError as exc:
+                raise HTTPException(status_code=400,detail="date 参数必须使用 YYYY-MM-DD 格式") from exc
+            data = [item for item in all_data if item.get("kickoff") and str(item["kickoff"]).startswith(date)]
+        return {"count":len(data),"source":"Sporttery public gateway","cached_for_seconds":60,
+                "last_success_at":sync["last_success_at"],"sync":sync,"fixtures":data}
+    except ValueError as exc:
+        raise HTTPException(status_code=400,detail=str(exc))
+    except ProviderError as exc:
+        raise HTTPException(status_code=502,detail=str(exc))
+
+@app.get("/api/v1/fixtures/status")
+async def fixtures_status():
+    return fixture_sync_status()
+
+@app.get("/api/v1/fixtures/{match_id}/odds-history")
+async def fixtures_odds_history(match_id: str, limit: int = Query(default=50, ge=1, le=200)):
+    return fixture_odds_history(match_id,limit)
 
 @app.get("/api/v1/history/summary")
 async def get_history_summary():
@@ -98,7 +120,6 @@ async def predict_team(request: TeamPredictRequest):
         return {"teams":stats,"prediction":result}
     except ValueError as exc: raise HTTPException(status_code=409,detail=str(exc))
 
-
 @app.post("/api/v1/predict/compare")
 async def predict_compare(request: CompareRequest):
     try:
@@ -113,13 +134,8 @@ async def predict_compare(request: CompareRequest):
             "draw": round(model["draw"] - market["draw"], 4),
             "away_win": round(model["away_win"] - market["away_win"], 4),
         }
-        return {
-            "teams": stats,
-            "model": model,
-            "market": market,
-            "model_minus_market": differences,
-            "note": "模型与市场概率分开展示；差值不是投注建议，模型尚未完成充分校准。",
-        }
+        return {"teams":stats,"model":model,"market":market,"model_minus_market":differences,
+                "note":"模型与市场概率分开展示；差值不是投注建议，模型尚未完成充分校准。"}
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
 

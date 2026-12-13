@@ -4,18 +4,20 @@ Android football 1X2 probability assistant with a FastAPI data service.
 
 ## Current scope
 - Android app (Java, minSdk 24 / Android 7.0).
-- FastAPI backend with a public-data provider adapter for China Sports Lottery football fixtures.
-- Market-implied 1X2 baseline from bookmaker odds.
-- Independent-score Poisson baseline endpoint with optional transparent Elo adjustment.
-- Health, fixtures, market probability, and model probability endpoints.
+- FastAPI public-data adapter for China Sports Lottery fixtures.
+- Market-implied probability baseline.
+- Independent-score Poisson model, with optional Elo adjustment.
+- SQLite historical match store, team attack/defense estimates, sequential Elo ratings.
 - GitHub Actions backend tests and Android debug APK build.
 
-## Data source
-The provider adapter targets the public Sporttery gateway endpoint:
+## Data source status
+The fixture adapter targets the public Sporttery gateway endpoint:
 `https://webapi.sporttery.cn/gateway/jc/football/getMatchListV1.qry`.
-The response schema and availability can change. The adapter reports upstream errors rather than inventing fixture data. Live upstream access and field mapping still require deployment-time verification. No anti-bot or access-control bypass is implemented.
+The endpoint response schema and access availability can change. Live upstream access and field mapping have not yet been verified against a stable production response. Errors are reported instead of fabricating matches. No anti-bot or access-control bypass is implemented.
 
-## Backend: local run
+Historical results are currently imported through the API; automatic historical-result collection has not yet been connected. Import only completed matches from a source you are permitted to use.
+
+## Backend local run
 ```bash
 cd backend
 python -m venv .venv
@@ -25,26 +27,46 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-## Backend: Docker deployment
-From the repository root:
+## Docker deployment
+From repository root:
 ```bash
 docker compose up -d --build
 docker compose ps
 docker compose logs -f footballquantai-api
 ```
-The API listens on port 8000 by default. Set `FOOTBALLQUANTAI_PORT` in the root `.env` file to change the host port. Put a TLS reverse proxy (for example, Nginx or Caddy) in front of the API before exposing it publicly. Do not expose an unauthenticated API directly to the public internet for production use.
+API default port is 8000. Set `FOOTBALLQUANTAI_PORT` in root `.env` to change it. Historical SQLite data persists in `./data`. Before public deployment, use HTTPS reverse proxy and add authentication/rate limiting; the history import endpoint is not intended to be exposed unauthenticated.
 
-## API
-- `GET /health`
-- `GET /api/v1/fixtures?date=YYYY-MM-DD&refresh=true`
-- `POST /api/v1/predict` with `{"home_odds":2.1,"draw_odds":3.2,"away_odds":3.4}`
-- `POST /api/v1/predict/model` with `{"expected_goals_home":1.5,"expected_goals_away":1.0}`
-- Optional Elo fields for model endpoint: `elo_home` and `elo_away` must both be supplied, e.g. `{"expected_goals_home":1.5,"expected_goals_away":1.0,"elo_home":1650,"elo_away":1580}`.
+## API endpoints
+- `GET /health` — service and history summary.
+- `GET /api/v1/fixtures?date=YYYY-MM-DD&refresh=true` — current fixture list.
+- `GET /api/v1/history/summary` — imported historical match count.
+- `POST /api/v1/history/import` — import completed matches (JSON).
+- `GET /api/v1/teams/strength?home_team=...&away_team=...` — historical team ratings.
+- `POST /api/v1/predict/team` — team-based prediction from imported match history.
+- `POST /api/v1/predict` — normalize 1X2 market odds.
+- `POST /api/v1/predict/model` — calculate from caller-supplied expected goals and optional Elo ratings.
 
-The model endpoint calculates a transparent independent-Poisson score distribution and 1X2 probabilities from caller-supplied expected goals. Optional Elo adjustment is a conservative baseline coefficient, not a fitted parameter. It is not trained or calibrated on this project's historical match database yet. The expected-goals inputs must not be treated as automatically generated team ratings.
+### Historical import example
+```json
+{
+  "matches": [
+    {
+      "match_id": "league-2026-001",
+      "match_date": "2026-12-01",
+      "league": "Example League",
+      "home_team": "Team A",
+      "away_team": "Team B",
+      "home_goals": 2,
+      "away_goals": 1,
+      "source": "permitted_historical_dataset"
+    }
+  ]
+}
+```
+The API accepts up to 5,000 rows per import request and upserts by `match_id`. Team-based prediction requires at least five recorded matches per team.
+
+## Model limitations
+The current historical baseline estimates attack/defense from imported team goal averages and computes sequential Elo ratings. It then calculates score probabilities using an independent Poisson model. It is a transparent prototype, not a validated betting model: no league-specific shrinkage, recency weighting, Dixon-Coles correction, probability calibration, or walk-forward backtest is implemented yet. Small, incomplete, mixed-competition, or inconsistent team-name datasets can distort estimates. Predictions are uncertain and are not betting guarantees.
 
 ## Android
-Open `android/` in Android Studio, set the backend base URL in the app, then build the debug APK. The app uses Android 7 compatible APIs.
-
-## Limitations and next milestones
-Historical results ingestion, team-strength estimation, model training, probability calibration, walk-forward backtesting, and a full Android prediction interface remain unfinished. The Sporttery live endpoint has not yet been verified against a live production response. Predictions are uncertain and are not betting guarantees.
+Open `android/` in Android Studio, configure the backend base URL in the app, then build the debug APK. The app uses Android 7 compatible APIs. The current Android screen still primarily lists fixtures; full team prediction and history-management screens remain to be built.

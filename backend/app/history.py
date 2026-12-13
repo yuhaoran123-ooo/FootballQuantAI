@@ -128,3 +128,60 @@ def parse_results_csv(content: str) -> dict:
     if not rows:
         raise ValueError("CSV 中没有可导入的完赛比赛记录")
     return import_matches(rows)
+
+
+def walk_forward_backtest(min_matches: int = 5) -> dict:
+    from math import log
+    from .predictor import poisson_elo_probabilities
+
+    init_db()
+    with _connect() as conn:
+        rows = conn.execute("SELECT match_date,home_team,away_team,home_goals,away_goals FROM matches ORDER BY match_date,match_id").fetchall()
+    if not rows:
+        raise ValueError("历史数据库为空，无法回测")
+    ratings, scored, conceded, played = {}, {}, {}, {}
+    league_home_goals, league_away_goals = [], []
+    evaluated, brier_sum, logloss_sum, correct = 0, 0.0, 0.0, 0
+    skipped = 0
+    for row in rows:
+        home, away = row["home_team"], row["away_team"]
+        hg, ag = row["home_goals"], row["away_goals"]
+        if played.get(home, 0) >= min_matches and played.get(away, 0) >= min_matches and league_home_goals:
+            avg = lambda xs: sum(xs) / len(xs) if xs else 0.0
+            base_h, base_a = avg(league_home_goals), avg(league_away_goals)
+            attack = lambda team, base: avg(scored[team]) / max(base, 0.1)
+            defense = lambda team, base: avg(conceded[team]) / max(base, 0.1)
+            exp_h = min(5.0, max(0.06, base_h * attack(home, base_h) * defense(away, base_a)))
+            exp_a = min(5.0, max(0.06, base_a * attack(away, base_a) * defense(home, base_h)))
+            result = poisson_elo_probabilities(exp_h, exp_a, ratings.get(home,1500.0), ratings.get(away,1500.0))
+            probs = [result["home_win"], result["draw"], result["away_win"]]
+            actual = 0 if hg > ag else (1 if hg == ag else 2)
+            brier_sum += sum((p - (1.0 if i == actual else 0.0)) ** 2 for i,p in enumerate(probs))
+            logloss_sum += -log(max(probs[actual], 1e-15))
+            correct += int(max(range(3), key=lambda i: probs[i]) == actual)
+            evaluated += 1
+        else:
+            skipped += 1
+
+        # Update ratings and team goal history only after the prediction for this match.
+        rh, ra = ratings.get(home,1500.0), ratings.get(away,1500.0)
+        expected_home = 1.0 / (1.0 + 10 ** ((ra-rh)/400.0))
+        actual_home = 1.0 if hg>ag else (0.5 if hg==ag else 0.0)
+        change = 20.0 * (actual_home-expected_home)
+        ratings[home], ratings[away] = rh+change, ra-change
+        scored.setdefault(home,[]).append(hg); scored.setdefault(away,[]).append(ag)
+        conceded.setdefault(home,[]).append(ag); conceded.setdefault(away,[]).append(hg)
+        played[home]=played.get(home,0)+1; played[away]=played.get(away,0)+1
+        league_home_goals.append(hg); league_away_goals.append(ag)
+
+    if evaluated == 0:
+        raise ValueError(f"可回测比赛不足：每队至少需要 {min_matches} 场历史比赛")
+    return {
+        "method":"chronological_walk_forward_poisson_elo",
+        "evaluated_matches":evaluated,
+        "skipped_warmup_matches":skipped,
+        "accuracy":round(correct/evaluated,4),
+        "brier_score":round(brier_sum/evaluated,4),
+        "log_loss":round(logloss_sum/evaluated,4),
+        "warning":"按时间顺序逐场预测，仅使用每场开赛前已录入的历史比赛。指标依赖导入数据的完整性、赛事范围和球队命名一致性；尚未与市场赔率基准比较。"
+    }

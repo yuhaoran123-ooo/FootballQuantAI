@@ -66,3 +66,30 @@ def test_normalize_legacy_aliases():
         "matchDate": "2026-12-13", "matchTime": "19:00:00"
     })
     assert fixture["kickoff"] == "2026-12-13 19:00:00"
+
+
+def test_parse_official_had_and_hhad_odds():
+    from app.provider import normalize_fixture
+    fixture = normalize_fixture({
+        "matchId": 2041483,
+        "matchNumStr": "周二004",
+        "matchDate": "2026-12-15",
+        "matchTime": "20:15:00",
+        "leagueAllName": "英超",
+        "homeTeamAllName": "阿森纳",
+        "awayTeamAllName": "切尔西",
+        "had": {"h": "1.85", "d": "3.45", "a": "4.10"},
+        "hhad": {"h": "3.70", "d": "3.50", "a": "1.72", "goalLine": "-1"}
+    })
+    assert fixture["odds_had"] == {"home": 1.85, "draw": 3.45, "away": 4.10}
+    assert fixture["odds_hhad"]["goal_line"] == "-1"
+    assert fixture["odds_hhad"]["home"] == 3.70
+
+
+def test_missing_or_invalid_odds_are_not_fabricated():
+    from app.provider import normalize_fixture
+    fixture = normalize_fixture({
+        "homeTeamAllName": "主队", "awayTeamAllName": "客队",
+        "had": {"h": "0", "d": "-", "a": None}
+    })
+    assert fixture["odds_had"] is None

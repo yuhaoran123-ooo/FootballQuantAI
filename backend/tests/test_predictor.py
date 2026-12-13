@@ -38,3 +38,23 @@ def test_invalid_expected_goals_rejected(home, away):
 def test_elo_values_must_be_paired():
     with pytest.raises(ValueError):
         poisson_elo_probabilities(1.2, 0.9, 1600, None)
+
+
+def test_compare_api_returns_market_probability_without_history(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main, history
+
+    db = tmp_path / "empty.sqlite3"
+    monkeypatch.setattr(history, "DB_PATH", db)
+    history.init_db()
+    client = TestClient(main.app)
+    response = client.post("/api/v1/predict/compare", json={
+        "home_team": "Team A", "away_team": "Team B",
+        "home_odds": 2.0, "draw_odds": 3.2, "away_odds": 4.0
+    })
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["model_available"] is False
+    assert payload["model"] is None
+    assert payload["prediction_source"] == "market_odds_only"
+    assert sum(payload["market"][key] for key in ("home_win", "draw", "away_win")) == pytest.approx(1.0, abs=0.001)

@@ -148,12 +148,13 @@ async def get_history_summary():
 
 @app.post("/api/v1/history/sync")
 async def history_sync_now(force: bool = Query(default=False)):
+    reused_recent_sync = not force and _history_sync_is_recent()
     try:
         sync = await _run_history_sync(force=force)
         return {
             "history": history_summary(),
             "sync": sync,
-            "reused_recent_sync": not force and sync.get("status") == "success" and _history_sync_is_recent(),
+            "reused_recent_sync": reused_recent_sync,
         }
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc))

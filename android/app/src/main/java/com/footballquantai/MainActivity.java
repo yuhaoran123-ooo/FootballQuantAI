@@ -135,8 +135,11 @@ public class MainActivity extends Activity {
 
         LinearLayout toolsCard = card(panel);
         Button modelCheck = makeButton("历史数据 / 模型回测", 0xff263a56);
+        Button syncHistory = makeButton("立即采集历史完赛数据", 0xff0b806e);
         Button importHistory = makeButton("导入历史赛果 CSV", 0xff263a56);
         toolsCard.addView(modelCheck);
+        LinearLayout.LayoutParams syncLp = new LinearLayout.LayoutParams(-1, dp(44));
+        syncLp.topMargin = dp(8); toolsCard.addView(syncHistory, syncLp);
         LinearLayout.LayoutParams importLp = new LinearLayout.LayoutParams(-1, dp(44));
         importLp.topMargin = dp(8); toolsCard.addView(importHistory, importLp);
         modelStatus = makeText("历史数据尚未读取", 12, 0xff9aabc4, false);
@@ -161,6 +164,7 @@ public class MainActivity extends Activity {
         refresh.setOnClickListener(v -> loadFixtures());
         predict.setOnClickListener(v -> predictTeams());
         modelCheck.setOnClickListener(v -> loadModelStats());
+        syncHistory.setOnClickListener(v -> syncHistoryNow());
         importHistory.setOnClickListener(v -> chooseHistoryCsv());
         if (!preferences.getString("base_url", "").trim().isEmpty()) loadFixtures();
     }
@@ -473,6 +477,57 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 String message = e.getMessage();
                 runOnUiThread(() -> status.setText("历史赛果导入失败：" + message));
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+
+    private void syncHistoryNow() {
+        String baseUrl = preferences.getString("base_url", "").trim();
+        if (baseUrl.isEmpty()) {
+            status.setText("请先填写并保存服务器地址");
+            return;
+        }
+        status.setText("正在采集近三个赛季的历史完赛数据…");
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL(baseUrl + "/api/v1/history/sync");
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(180000);
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json");
+                connection.getOutputStream().write("{}".getBytes("UTF-8"));
+                int code = connection.getResponseCode();
+                java.io.InputStream stream = code >= 200 && code < 300
+                    ? connection.getInputStream() : connection.getErrorStream();
+                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int n;
+                while ((n = stream.read(buffer)) != -1) bytes.write(buffer, 0, n);
+                String body = bytes.toString("UTF-8");
+                if (code < 200 || code >= 300) throw new Exception("HTTP " + code + "：" + body);
+                JSONObject response = new JSONObject(body);
+                JSONObject history = response.optJSONObject("history");
+                JSONObject sync = response.optJSONObject("sync");
+                int total = history == null ? 0 : history.optInt("matches");
+                int fetched = sync == null ? 0 : sync.optInt("matches_fetched");
+                String message = "历史数据采集完成：本次获取 " + fetched +
+                    " 场，数据库累计 " + total + " 场";
+                runOnUiThread(() -> {
+                    status.setText(message);
+                    loadModelStats();
+                });
+            } catch (Exception e) {
+                String message = e.getMessage();
+                runOnUiThread(() -> {
+                    status.setText("历史数据采集失败：" + message);
+                    modelStatus.setText("未能确认历史赛果已更新。请检查服务器网络和数据源状态。");
+                });
             } finally {
                 if (connection != null) connection.disconnect();
             }

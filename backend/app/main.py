@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date as date_type
 from fastapi import FastAPI, HTTPException, Query, Body
 from pydantic import BaseModel, Field
 from .provider import fetch_fixtures, ProviderError
@@ -59,7 +59,7 @@ async def fixtures(date: str | None = Query(default=None), refresh: bool = Query
         data = all_data
         if date:
             try:
-                date.fromisoformat(date)
+                date_type.fromisoformat(date)
             except ValueError as exc:
                 raise HTTPException(status_code=400,detail="date 参数必须使用 YYYY-MM-DD 格式") from exc
             data = [item for item in all_data if item.get("kickoff") and str(item["kickoff"]).startswith(date)]
@@ -86,7 +86,7 @@ async def get_history_summary():
 async def history_import(request: HistoryImportRequest):
     rows=[]
     for item in request.matches:
-        try: date.fromisoformat(item.match_date[:10])
+        try: date_type.fromisoformat(item.match_date[:10])
         except ValueError: raise HTTPException(status_code=400,detail=f"无效比赛日期：{item.match_date}")
         if item.home_team.strip()==item.away_team.strip():
             raise HTTPException(status_code=400,detail="主队和客队不能相同")

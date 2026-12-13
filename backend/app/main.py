@@ -1,4 +1,4 @@
-from datetime import date as date_type
+from datetime import date as date_type, datetime, timedelta, timezone
 import asyncio
 from fastapi import FastAPI, HTTPException, Query, Body
 from pydantic import BaseModel, Field
@@ -10,16 +10,56 @@ from .history_provider import sync_openfootball_history
 
 app = FastAPI(title="FootballQuantAI API", version="0.6.0")
 _history_sync_task = None
+_history_sync_lock = asyncio.Lock()
 _history_sync_last = {"status": "starting", "source": "OpenFootball public-domain football.json"}
 
-async def _history_sync_loop():
+
+def _history_sync_is_recent() -> bool:
+    stamp = _history_sync_last.get("last_success_at")
+    if not stamp or _history_sync_last.get("status") != "success":
+        return False
+    try:
+        completed = datetime.fromisoformat(stamp)
+        if completed.tzinfo is None:
+            completed = completed.replace(tzinfo=timezone.utc)
+        return completed > datetime.now(timezone.utc) - timedelta(hours=20)
+    except (TypeError, ValueError):
+        return False
+
+
+async def _run_history_sync(force: bool = False) -> dict:
     global _history_sync_last
-    while True:
+    async with _history_sync_lock:
+        if not force and _history_sync_is_recent():
+            return _history_sync_last
+        _history_sync_last = {
+            "status": "running",
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "source": "OpenFootball public-domain football.json",
+        }
         try:
             result = await sync_openfootball_history()
-            _history_sync_last = {"status": "success", "last_success_at": date_type.today().isoformat(), **result}
+            _history_sync_last = {
+                "status": "success",
+                "last_success_at": datetime.now(timezone.utc).isoformat(),
+                **result,
+            }
+            return _history_sync_last
         except Exception as exc:
-            _history_sync_last = {"status": "error", "error": str(exc), "source": "OpenFootball public-domain football.json"}
+            _history_sync_last = {
+                "status": "error",
+                "error": str(exc),
+                "source": "OpenFootball public-domain football.json",
+            }
+            raise
+
+
+async def _history_sync_loop():
+    while True:
+        try:
+            await _run_history_sync()
+        except Exception:
+            pass
         await asyncio.sleep(24 * 60 * 60)
 
 
@@ -107,15 +147,17 @@ async def get_history_summary():
 
 
 @app.post("/api/v1/history/sync")
-async def history_sync_now():
-    global _history_sync_last
+async def history_sync_now(force: bool = Query(default=False)):
     try:
-        result = await sync_openfootball_history()
-        _history_sync_last = {"status": "success", "last_success_at": date_type.today().isoformat(), **result}
-        return {"history": history_summary(), "sync": _history_sync_last}
+        sync = await _run_history_sync(force=force)
+        return {
+            "history": history_summary(),
+            "sync": sync,
+            "reused_recent_sync": not force and sync.get("status") == "success" and _history_sync_is_recent(),
+        }
     except Exception as exc:
-        _history_sync_last = {"status": "error", "error": str(exc), "source": "OpenFootball public-domain football.json"}
         raise HTTPException(status_code=502, detail=str(exc))
+
 
 @app.post("/api/v1/history/import")
 async def history_import(request: HistoryImportRequest):

@@ -21,7 +21,9 @@ public class MainActivity extends Activity {
     private TextView status;
     private LinearLayout list;
     private EditText serverAddress;
-    private EditText homeTeamInput;\n    private EditText awayTeamInput;\n    private TextView predictionResult;
+    private EditText homeTeamInput;
+    private EditText awayTeamInput;
+    private TextView predictionResult;
     private SharedPreferences preferences;
 
     @Override public void onCreate(Bundle state) {

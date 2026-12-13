@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private TextView status;
     private LinearLayout list;
-    private EditText serverAddress;
+    private EditText serverAddress;\n    private EditText homeTeamInput;\n    private EditText awayTeamInput;\n    private TextView predictionResult;
     private SharedPreferences preferences;
 
     @Override public void onCreate(Bundle state) {
@@ -57,6 +57,26 @@ public class MainActivity extends Activity {
         Button refresh = new Button(this);
         refresh.setText("刷新体彩赛事");
         root.addView(refresh);
+
+        TextView predictTitle = new TextView(this);
+        predictTitle.setText("历史数据球队预测");
+        predictTitle.setTextSize(19);
+        root.addView(predictTitle);
+        homeTeamInput = new EditText(this);
+        homeTeamInput.setSingleLine(true);
+        homeTeamInput.setHint("输入主队名称（需与历史数据一致）");
+        root.addView(homeTeamInput);
+        awayTeamInput = new EditText(this);
+        awayTeamInput.setSingleLine(true);
+        awayTeamInput.setHint("输入客队名称（需与历史数据一致）");
+        root.addView(awayTeamInput);
+        Button predict = new Button(this);
+        predict.setText("计算胜平负概率");
+        root.addView(predict);
+        predictionResult = new TextView(this);
+        predictionResult.setText("导入双方历史赛果后即可预测；每队至少需要5场历史记录。");
+        root.addView(predictionResult);
+
         status = new TextView(this);
         status.setText("先填写并保存服务端地址，再刷新赛事");
         root.addView(status);
@@ -66,7 +86,7 @@ public class MainActivity extends Activity {
         list.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(list);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        refresh.setOnClickListener(v -> loadFixtures());
+        refresh.setOnClickListener(v -> loadFixtures());\n        predict.setOnClickListener(v -> predictTeams());
         setContentView(root);
     }
 
@@ -118,6 +138,71 @@ public class MainActivity extends Activity {
                 String message = e.getMessage();
                 runOnUiThread(() -> status.setText("获取失败：" + message +
                     "\n请检查服务端地址、网络和数据源状态。"));
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+
+    private void predictTeams() {
+        String baseUrl = preferences.getString("base_url", "").trim();
+        String home = homeTeamInput.getText().toString().trim();
+        String away = awayTeamInput.getText().toString().trim();
+        if (baseUrl.isEmpty()) {
+            status.setText("请先填写并保存服务器地址");
+            return;
+        }
+        if (home.isEmpty() || away.isEmpty()) {
+            predictionResult.setText("请填写主队和客队名称");
+            return;
+        }
+        status.setText("正在计算球队模型概率…");
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL(baseUrl + "/api/v1/predict/team");
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(15000);
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                JSONObject request = new JSONObject();
+                request.put("home_team", home);
+                request.put("away_team", away);
+                byte[] body = request.toString().getBytes("UTF-8");
+                connection.getOutputStream().write(body);
+                int code = connection.getResponseCode();
+                java.io.InputStream stream = code >= 200 && code < 300
+                    ? connection.getInputStream() : connection.getErrorStream();
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[4096];
+                int n;
+                while ((n = stream.read(buffer)) != -1) out.write(buffer, 0, n);
+                String responseText = out.toString("UTF-8");
+                if (code != 200) throw new Exception("HTTP " + code + "：" + responseText);
+                JSONObject payload = new JSONObject(responseText);
+                JSONObject prediction = payload.getJSONObject("prediction");
+                JSONObject teams = payload.getJSONObject("teams");
+                String result = home + " VS " + away +
+                    "\\n主胜：" + prediction.optDouble("home_win") * 100 + "%" +
+                    "\\n平局：" + prediction.optDouble("draw") * 100 + "%" +
+                    "\\n客胜：" + prediction.optDouble("away_win") * 100 + "%" +
+                    "\\n预期进球：" + teams.optDouble("expected_goals_home") + " - " +
+                    teams.optDouble("expected_goals_away") +
+                    "\\nElo：" + teams.optDouble("elo_home") + " / " + teams.optDouble("elo_away") +
+                    "\\n回测状态：需在服务端导入真实历史数据后查看。";
+                runOnUiThread(() -> {
+                    predictionResult.setText(result);
+                    status.setText("模型计算完成（仅供概率参考）");
+                });
+            } catch (Exception e) {
+                String message = e.getMessage();
+                runOnUiThread(() -> {
+                    predictionResult.setText("预测暂不可用：" + message);
+                    status.setText("请确认服务器已部署、球队名称与历史数据一致，且双方各有至少5场记录。");
+                });
             } finally {
                 if (connection != null) connection.disconnect();
             }

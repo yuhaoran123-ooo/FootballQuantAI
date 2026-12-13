@@ -24,6 +24,7 @@ public class MainActivity extends Activity {
     private EditText homeTeamInput;
     private EditText awayTeamInput;
     private TextView predictionResult;
+    private TextView modelStatus;
     private SharedPreferences preferences;
 
     @Override public void onCreate(Bundle state) {
@@ -80,6 +81,13 @@ public class MainActivity extends Activity {
         predictionResult.setText("导入双方历史赛果后即可预测；每队至少需要5场历史记录。");
         root.addView(predictionResult);
 
+        Button modelCheck = new Button(this);
+        modelCheck.setText("查看历史数据与模型回测");
+        root.addView(modelCheck);
+        modelStatus = new TextView(this);
+        modelStatus.setText("尚未读取历史数据统计");
+        root.addView(modelStatus);
+
         status = new TextView(this);
         status.setText("先填写并保存服务端地址，再刷新赛事");
         root.addView(status);
@@ -91,6 +99,7 @@ public class MainActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         refresh.setOnClickListener(v -> loadFixtures());
         predict.setOnClickListener(v -> predictTeams());
+        modelCheck.setOnClickListener(v -> loadModelStats());
         setContentView(root);
     }
 
@@ -211,6 +220,68 @@ public class MainActivity extends Activity {
                 if (connection != null) connection.disconnect();
             }
         });
+    }
+
+
+    private void loadModelStats() {
+        String baseUrl = preferences.getString("base_url", "").trim();
+        if (baseUrl.isEmpty()) {
+            status.setText("请先填写并保存服务器地址");
+            return;
+        }
+        status.setText("正在读取历史数据与回测指标…");
+        executor.execute(() -> {
+            try {
+                JSONObject history = getJson(baseUrl + "/api/v1/history/summary");
+                String historyText = "历史比赛：" + history.optInt("matches") +
+                    " 场\n球队数量：" + history.optInt("teams") +
+                    "\n最新赛果日期：" + history.optString("latest_match_date", "暂无");
+                String backtestText;
+                try {
+                    JSONObject backtest = getJson(baseUrl + "/api/v1/model/backtest?min_matches=5");
+                    backtestText = "\n\n滚动回测（仅历史样本）\n样本数：" +
+                        backtest.optInt("evaluated_matches") +
+                        "\n准确率：" + backtest.optDouble("accuracy") * 100 + "%" +
+                        "\nBrier Score：" + backtest.optDouble("brier_score") +
+                        "\nLog Loss：" + backtest.optDouble("log_loss");
+                } catch (Exception e) {
+                    backtestText = "\n\n暂无法回测：" + e.getMessage();
+                }
+                final String result = historyText + backtestText +
+                    "\n注意：指标仅对当前导入数据有效，不代表未来命中率。";
+                runOnUiThread(() -> {
+                    modelStatus.setText(result);
+                    status.setText("历史数据统计已更新");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    modelStatus.setText("读取失败：" + e.getMessage());
+                    status.setText("请确认服务器已部署且网络可访问。");
+                });
+            }
+        });
+    }
+
+    private JSONObject getJson(String address) throws Exception {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(address).openConnection();
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(15000);
+            connection.setRequestMethod("GET");
+            int code = connection.getResponseCode();
+            java.io.InputStream stream = code >= 200 && code < 300
+                ? connection.getInputStream() : connection.getErrorStream();
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int n;
+            while ((n = stream.read(buffer)) != -1) out.write(buffer, 0, n);
+            String response = out.toString("UTF-8");
+            if (code != 200) throw new Exception("HTTP " + code + "：" + response);
+            return new JSONObject(response);
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     @Override protected void onDestroy() {

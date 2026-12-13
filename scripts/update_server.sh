@@ -56,7 +56,7 @@ PY
 "$APP_DIR/.venv/bin/pip" install -r "$APP_DIR/backend/requirements.txt"
 systemctl restart "$SERVICE"
 sleep 3
-systemctl --no-pager --full status "$SERVICE" | head -n 18
+systemctl --no-pager --full status "$SERVICE" | sed -n '1,18p'
 echo
 curl --fail --silent --show-error --max-time 15 http://127.0.0.1:8000/health
 echo

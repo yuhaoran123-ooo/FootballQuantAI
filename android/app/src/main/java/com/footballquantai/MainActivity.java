@@ -516,8 +516,10 @@ public class MainActivity extends Activity {
                 JSONObject sync = response.optJSONObject("sync");
                 int total = history == null ? 0 : history.optInt("matches");
                 int fetched = sync == null ? 0 : sync.optInt("matches_fetched");
-                String message = "历史数据采集完成：本次获取 " + fetched +
-                    " 场，数据库累计 " + total + " 场";
+                boolean reused = response.optBoolean("reused_recent_sync", false);
+                String message = reused
+                    ? "已读取最近一次自动采集结果：历史数据库累计 " + total + " 场"
+                    : "历史数据采集完成：本次获取 " + fetched + " 场，数据库累计 " + total + " 场";
                 runOnUiThread(() -> {
                     status.setText(message);
                     loadModelStats();

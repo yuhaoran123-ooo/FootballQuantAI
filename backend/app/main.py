@@ -3,7 +3,7 @@ from fastapi import FastAPI, HTTPException, Query, Body
 from pydantic import BaseModel, Field
 from .provider import fetch_fixtures, ProviderError
 from .predictor import odds_probabilities, poisson_elo_probabilities
-from .history import import_matches, history_summary, team_strengths, init_db, parse_results_csv
+from .history import import_matches, history_summary, team_strengths, init_db, parse_results_csv, walk_forward_backtest
 
 app = FastAPI(title="FootballQuantAI API", version="0.4.0")
 
@@ -72,6 +72,13 @@ async def history_import_csv(content: str = Body(..., media_type="text/plain")):
         return parse_results_csv(content)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+@app.get("/api/v1/model/backtest")
+async def model_backtest(min_matches: int = Query(default=5, ge=3, le=20)):
+    try:
+        return walk_forward_backtest(min_matches=min_matches)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
 
 @app.get("/api/v1/teams/strength")
 async def team_strength(home_team: str, away_team: str):

@@ -363,7 +363,7 @@ public class MainActivity extends Activity {
                 java.io.InputStream responseStream = code >= 200 && code < 300
                     ? connection.getInputStream() : connection.getErrorStream();
                 java.io.ByteArrayOutputStream responseBytes = new java.io.ByteArrayOutputStream();
-                while ((n = responseStream.read(buffer)) != -1) responseBytes.write(n);
+                while ((n = responseStream.read(buffer)) != -1) responseBytes.write(buffer, 0, n);
                 String responseText = responseBytes.toString("UTF-8");
                 if (code != 200) throw new Exception("HTTP " + code + "：" + responseText);
                 JSONObject result = new JSONObject(responseText);

@@ -122,22 +122,30 @@ async def predict_team(request: TeamPredictRequest):
 
 @app.post("/api/v1/predict/compare")
 async def predict_compare(request: CompareRequest):
+    # Always return a usable, clearly-labelled market baseline when odds exist.
+    # Historical model output is included only when the database supports it.
+    market = odds_probabilities(request.home_odds, request.draw_odds, request.away_odds)
     try:
         stats = team_strengths(request.home_team.strip(), request.away_team.strip())
         model = poisson_elo_probabilities(
             stats["expected_goals_home"], stats["expected_goals_away"],
             stats["elo_home"], stats["elo_away"]
         )
-        market = odds_probabilities(request.home_odds, request.draw_odds, request.away_odds)
         differences = {
             "home_win": round(model["home_win"] - market["home_win"], 4),
             "draw": round(model["draw"] - market["draw"], 4),
             "away_win": round(model["away_win"] - market["away_win"], 4),
         }
-        return {"teams":stats,"model":model,"market":market,"model_minus_market":differences,
-                "note":"模型与市场概率分开展示；差值不是投注建议，模型尚未完成充分校准。"}
+        return {"model_available": True, "teams": stats, "model": model,
+                "market": market, "model_minus_market": differences,
+                "prediction_source": "historical_model_and_market",
+                "note": "模型与市场概率分开展示；差值不是投注建议，模型尚未完成充分校准。"}
     except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
+        return {"model_available": False, "teams": None, "model": None,
+                "market": market, "model_minus_market": None,
+                "prediction_source": "market_odds_only",
+                "model_unavailable_reason": str(exc),
+                "note": "当前历史赛果不足，仅展示体彩赔率归一化概率；这不是独立球队模型预测。"}
 
 @app.post("/api/v1/predict")
 async def predict(request: OddsRequest):

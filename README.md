@@ -4,7 +4,7 @@ Android football 1X2 probability assistant with a FastAPI data service.
 
 ## Current scope
 - Android app (Java, minSdk 24 / Android 7.0).
-- FastAPI public-data adapter for China Sports Lottery fixtures.
+- FastAPI public-data adapter for China Sports Lottery fixtures, with SQLite fixture sync status and odds-change snapshots.
 - Market-implied probability baseline.
 - Independent-score Poisson model, with optional Elo adjustment.
 - SQLite historical match store, team attack/defense estimates, sequential Elo ratings.
@@ -38,7 +38,9 @@ API default port is 8000. Set `FOOTBALLQUANTAI_PORT` in root `.env` to change it
 
 ## API endpoints
 - `GET /health` — service and history summary.
-- `GET /api/v1/fixtures?date=YYYY-MM-DD&refresh=true` — current fixture list.
+- `GET /api/v1/fixtures?date=YYYY-MM-DD&refresh=true` — current fixture list; successful fetches are persisted to SQLite and report `last_success_at`.
+- `GET /api/v1/fixtures/status` — latest successful fixture sync timestamp and stored fixture count.
+- `GET /api/v1/fixtures/{match_id}/odds-history?limit=50` — recorded 1X2 / handicap odds snapshots; a new snapshot is stored on first observation or when odds change.
 - `GET /api/v1/history/summary` — imported historical match count.
 - `POST /api/v1/history/import` — import completed matches (JSON).
 - `POST /api/v1/history/import-csv` — import a user-provided CSV text file (Football-Data-style Date/HomeTeam/AwayTeam/FTHG/FTAG columns).
@@ -79,3 +81,4 @@ Open `android/` in Android Studio, configure the backend base URL in the app, th
 The fixture provider now requests the uniform football calculator endpoint with `channel=c` and `poolCode=had,hhad`. When the upstream response includes valid `had` values (`h/d/a`), the API exposes them as `odds_had.home/draw/away`; handicap values are exposed separately as `odds_hhad` with the original `goal_line`. Missing or malformed odds remain null and are never filled with estimates. The Android fixture list displays official fixed odds only when the API returns all three valid values.
 
 This adapter follows publicly observable response examples from community-maintained technical references, not a guaranteed official developer contract. Live reachability and field stability must be verified from the actual deployment network; the endpoint may block some regions or change its schema. Do not describe the data as verified real-time until a live server check succeeds.
+\n\n## Fixture refresh and odds history\nThe API persists the latest seen fixture metadata and records an odds snapshot when a match is first observed or when its parsed HAD/HHAD odds change. The sync timestamp updates only after the upstream request succeeds. This is request-triggered synchronization (the Android app or another client must call the fixtures endpoint); it is not a guaranteed background scheduler. If the upstream provider is unreachable, the endpoint returns an error and does not claim a fresh sync.\n

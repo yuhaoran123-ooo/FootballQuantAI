@@ -11,9 +11,9 @@ Android football 1X2 probability assistant with a FastAPI data service.
 - GitHub Actions backend tests and Android debug APK build.
 
 ## Data source status
-The fixture adapter targets the public Sporttery gateway endpoint:
-`https://webapi.sporttery.cn/gateway/jc/football/getMatchListV1.qry`.
-The endpoint response schema and access availability can change. Live upstream access and field mapping have not yet been verified against a stable production response. Errors are reported instead of fabricating matches. No anti-bot or access-control bypass is implemented.
+The fixture adapter targets the public Sporttery uniform football match-list endpoint:
+`https://webapi.sporttery.cn/gateway/uniform/football/getMatchListV1.qry?clientCode=3001`.
+The endpoint response schema and access availability can change. The parser now supports the documented-in-practice `value.matchInfoList[].subMatchList[]` response shape and has fixture tests; however, live upstream access from the deployed environment still needs a real connectivity check. Errors are reported instead of fabricating matches. No anti-bot or access-control bypass is implemented.
 
 Historical results are currently imported through the API; automatic historical-result collection has not yet been connected. Import only completed matches from a source you are permitted to use. Check source licensing first: some free CSV archives explicitly prohibit commercial use and automated AI training/scraping.
 

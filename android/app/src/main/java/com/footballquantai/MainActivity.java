@@ -20,7 +20,8 @@ public class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private TextView status;
     private LinearLayout list;
-    private EditText serverAddress;\n    private EditText homeTeamInput;\n    private EditText awayTeamInput;\n    private TextView predictionResult;
+    private EditText serverAddress;
+    private EditText homeTeamInput;\n    private EditText awayTeamInput;\n    private TextView predictionResult;
     private SharedPreferences preferences;
 
     @Override public void onCreate(Bundle state) {
@@ -86,7 +87,8 @@ public class MainActivity extends Activity {
         list.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(list);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        refresh.setOnClickListener(v -> loadFixtures());\n        predict.setOnClickListener(v -> predictTeams());
+        refresh.setOnClickListener(v -> loadFixtures());
+        predict.setOnClickListener(v -> predictTeams());
         setContentView(root);
     }
 
@@ -186,13 +188,13 @@ public class MainActivity extends Activity {
                 JSONObject prediction = payload.getJSONObject("prediction");
                 JSONObject teams = payload.getJSONObject("teams");
                 String result = home + " VS " + away +
-                    "\\n主胜：" + prediction.optDouble("home_win") * 100 + "%" +
-                    "\\n平局：" + prediction.optDouble("draw") * 100 + "%" +
-                    "\\n客胜：" + prediction.optDouble("away_win") * 100 + "%" +
-                    "\\n预期进球：" + teams.optDouble("expected_goals_home") + " - " +
+                    "\n主胜：" + prediction.optDouble("home_win") * 100 + "%" +
+                    "\n平局：" + prediction.optDouble("draw") * 100 + "%" +
+                    "\n客胜：" + prediction.optDouble("away_win") * 100 + "%" +
+                    "\n预期进球：" + teams.optDouble("expected_goals_home") + " - " +
                     teams.optDouble("expected_goals_away") +
-                    "\\nElo：" + teams.optDouble("elo_home") + " / " + teams.optDouble("elo_away") +
-                    "\\n回测状态：需在服务端导入真实历史数据后查看。";
+                    "\nElo：" + teams.optDouble("elo_home") + " / " + teams.optDouble("elo_away") +
+                    "\n回测状态：需在服务端导入真实历史数据后查看。";
                 runOnUiThread(() -> {
                     predictionResult.setText(result);
                     status.setText("模型计算完成（仅供概率参考）");

@@ -1,9 +1,9 @@
 from datetime import date
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Body
 from pydantic import BaseModel, Field
 from .provider import fetch_fixtures, ProviderError
 from .predictor import odds_probabilities, poisson_elo_probabilities
-from .history import import_matches, history_summary, team_strengths, init_db
+from .history import import_matches, history_summary, team_strengths, init_db, parse_results_csv
 
 app = FastAPI(title="FootballQuantAI API", version="0.4.0")
 
@@ -65,6 +65,13 @@ async def history_import(request: HistoryImportRequest):
             raise HTTPException(status_code=400,detail="主队和客队不能相同")
         rows.append(item.model_dump())
     return import_matches(rows)
+
+@app.post("/api/v1/history/import-csv")
+async def history_import_csv(content: str = Body(..., media_type="text/plain")):
+    try:
+        return parse_results_csv(content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 @app.get("/api/v1/teams/strength")
 async def team_strength(home_team: str, away_team: str):

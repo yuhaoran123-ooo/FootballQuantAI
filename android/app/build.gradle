@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.footballquantai'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.footballquantai'
+        minSdk 24
+        targetSdk 28
+        versionCode 1
+        versionName '0.1.0'
+    }
+}

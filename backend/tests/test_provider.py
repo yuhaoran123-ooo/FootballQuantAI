@@ -21,3 +21,48 @@ def test_extract_fixtures_ignores_incomplete_records():
         {"homeTeamName": "只有主队"},
     ]}}
     assert len(_extract_fixtures(payload)) == 1
+
+from app.provider import _extract_fixtures, normalize_fixture
+
+
+def test_parse_official_uniform_match_list_shape():
+    payload = {
+        "success": True,
+        "value": {
+            "matchInfoList": [{
+                "subMatchList": [{
+                    "matchId": 2041483,
+                    "matchNumStr": "周二004",
+                    "businessDate": "2026-12-15",
+                    "matchDate": "2026-12-15",
+                    "matchTime": "20:15:00",
+                    "leagueAllName": "英超",
+                    "homeTeamAllName": "阿森纳",
+                    "awayTeamAllName": "切尔西"
+                }]
+            }]
+        }
+    }
+    fixtures = _extract_fixtures(payload)
+    assert len(fixtures) == 1
+    assert fixtures[0]["match_id"] == "2041483"
+    assert fixtures[0]["match_no"] == "周二004"
+    assert fixtures[0]["league"] == "英超"
+    assert fixtures[0]["home_team"] == "阿森纳"
+    assert fixtures[0]["away_team"] == "切尔西"
+    assert fixtures[0]["kickoff"] == "2026-12-15 20:15:00"
+
+
+def test_reject_failed_upstream_payload():
+    import pytest
+    from app.provider import ProviderError
+    with pytest.raises(ProviderError):
+        _extract_fixtures({"success": False, "errorCode": "BLOCKED"})
+
+
+def test_normalize_legacy_aliases():
+    fixture = normalize_fixture({
+        "matchId": 1, "homeTeamAllName": "主队", "awayTeamAllName": "客队",
+        "matchDate": "2026-12-13", "matchTime": "19:00:00"
+    })
+    assert fixture["kickoff"] == "2026-12-13 19:00:00"

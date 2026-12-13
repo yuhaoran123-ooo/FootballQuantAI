@@ -79,3 +79,52 @@ def team_strengths(home_team: str, away_team: str, min_matches: int = 5) -> dict
         "expected_goals_away":round(min(5,max(0.06,away_l)),3),
         "history_matches":len(rows),"method":"historical_team_attack_defense_plus_sequential_elo",
         "warning":"基于已导入比赛的简单基线估计；尚未完成联赛分层、时间衰减、校准和滚动回测。请确保导入数据完整且仅含已完赛比赛。"}
+
+def parse_results_csv(content: str) -> dict:
+    import csv
+    import io
+    from datetime import datetime
+
+    reader = csv.DictReader(io.StringIO(content.lstrip("\\ufeff")))
+    if not reader.fieldnames:
+        raise ValueError("CSV 文件为空或缺少表头")
+    aliases = {
+        "date": ("Date", "date", "match_date"),
+        "home": ("HomeTeam", "home_team", "home"),
+        "away": ("AwayTeam", "away_team", "away"),
+        "hg": ("FTHG", "home_goals", "full_time_home_goals"),
+        "ag": ("FTAG", "away_goals", "full_time_away_goals"),
+        "league": ("Div", "league", "League"),
+    }
+    names = {key: next((name for name in options if name in reader.fieldnames), None)
+             for key, options in aliases.items()}
+    missing = [key for key in ("date", "home", "away", "hg", "ag") if not names[key]]
+    if missing:
+        raise ValueError("CSV 缺少必要列：Date、HomeTeam、AwayTeam、FTHG、FTAG")
+    rows = []
+    for index, row in enumerate(reader, start=2):
+        try:
+            raw_date = (row.get(names["date"]) or "").strip()
+            parsed = None
+            for fmt in ("%d/%m/%y", "%d/%m/%Y", "%Y-%m-%d", "%m/%d/%y"):
+                try:
+                    parsed = datetime.strptime(raw_date, fmt).date()
+                    break
+                except ValueError:
+                    pass
+            if parsed is None:
+                raise ValueError("日期格式无法识别")
+            home, away = (row.get(names["home"]) or "").strip(), (row.get(names["away"]) or "").strip()
+            hg, ag = int(row[names["hg"]]), int(row[names["ag"]])
+            if not home or not away or home == away or min(hg, ag) < 0 or max(hg, ag) > 30:
+                raise ValueError("球队名称或比分无效")
+            league = (row.get(names["league"]) or "").strip() if names["league"] else ""
+            match_id = f"{league}|{parsed.isoformat()}|{home}|{away}"
+            rows.append({"match_id": match_id, "match_date": parsed.isoformat(),
+                         "league": league or None, "home_team": home, "away_team": away,
+                         "home_goals": hg, "away_goals": ag, "source": "user_csv_import"})
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ValueError(f"CSV 第 {index} 行数据无效：{exc}") from exc
+    if not rows:
+        raise ValueError("CSV 中没有可导入的完赛比赛记录")
+    return import_matches(rows)

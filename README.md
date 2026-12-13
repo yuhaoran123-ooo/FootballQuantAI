@@ -7,7 +7,7 @@ Android football 1X2 probability assistant with a FastAPI data service.
 - FastAPI public-data adapter for China Sports Lottery fixtures, with SQLite fixture sync status and odds-change snapshots.
 - Market-implied probability baseline.
 - Independent-score Poisson model, with optional Elo adjustment.
-- SQLite historical match store, team attack/defense estimates, sequential Elo ratings.
+- Automatic daily historical results sync from the public-domain OpenFootball JSON archive (three latest seasons, eight leagues), with SQLite storage, team attack/defense estimates, and sequential Elo ratings.
 - GitHub Actions backend tests and Android debug APK build.
 
 ## Data source status
@@ -41,7 +41,7 @@ API default port is 8000. Set `FOOTBALLQUANTAI_PORT` in root `.env` to change it
 - `GET /api/v1/fixtures?date=YYYY-MM-DD&refresh=true` — current fixture list; successful fetches are persisted to SQLite and report `last_success_at`.
 - `GET /api/v1/fixtures/status` — latest successful fixture sync timestamp and stored fixture count.
 - `GET /api/v1/fixtures/{match_id}/odds-history?limit=50` — recorded 1X2 / handicap odds snapshots; a new snapshot is stored on first observation or when odds change.
-- `GET /api/v1/history/summary` — imported historical match count.
+- `GET /api/v1/history/summary` — historical match count and automatic-sync status.\n- `POST /api/v1/history/sync` — trigger an immediate historical results sync from OpenFootball.
 - `POST /api/v1/history/import` — import completed matches (JSON).
 - `POST /api/v1/history/import-csv` — import a user-provided CSV text file (Football-Data-style Date/HomeTeam/AwayTeam/FTHG/FTAG columns).
 - `GET /api/v1/teams/strength?home_team=...&away_team=...` — historical team ratings.
@@ -73,7 +73,7 @@ The API accepts up to 5,000 rows per import request and upserts by `match_id`. T
 The current historical baseline estimates attack/defense from imported team goal averages and computes sequential Elo ratings. It then calculates score probabilities using an independent Poisson model. It is a transparent prototype, not a validated betting model. A chronological walk-forward backtest endpoint is implemented, but league-specific shrinkage, recency weighting, Dixon-Coles correction, probability calibration, and comparison against a market-odds baseline remain unfinished. Small, incomplete, mixed-competition, or inconsistent team-name datasets can distort estimates. Predictions are uncertain and are not betting guarantees.
 
 ## Android
-Open `android/` in Android Studio, configure the backend base URL in the app, then build the debug APK. The app uses Android 7 compatible APIs. The Android app lists fixtures, shows the latest sync timestamp, refreshes fixtures every five minutes while in the foreground, lets the user tap a fixture to populate the teams, and compares the historical model probability with normalized market probability when all three 1X2 odds are available. Team-based prediction still requires imported historical results; the Android app also supports selecting a local CSV file and importing completed match results into the backend history database.
+Open `android/` in Android Studio, configure the backend base URL in the app, then build the debug APK. The app uses Android 7 compatible APIs. The Android app lists fixtures, shows the latest sync timestamp, refreshes fixtures every five minutes while in the foreground, lets the user tap a fixture to populate the teams, and compares the historical model probability with normalized market probability when all three 1X2 odds are available. Selecting a fixture with valid 1X2 odds always calculates normalized market-implied probabilities. When enough historical data is available, the app also displays the independent historical model and the difference; otherwise it clearly labels the market-only baseline instead of failing or pretending it is an independent model. The app also supports local CSV import.
 
 
 ### Official Sporttery odds adapter

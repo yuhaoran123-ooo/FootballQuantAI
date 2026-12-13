@@ -135,10 +135,17 @@ public class MainActivity extends Activity {
                         JSONObject item = fixtures.optJSONObject(i);
                         if (item == null) continue;
                         TextView row = new TextView(this);
+                        String oddsText = "";
+                        JSONObject hadOdds = item.optJSONObject("odds_had");
+                        if (hadOdds != null) {
+                            oddsText = "\n竞彩胜平负：主 " + hadOdds.optDouble("home") +
+                                " / 平 " + hadOdds.optDouble("draw") +
+                                " / 客 " + hadOdds.optDouble("away");
+                        }
                         row.setText(item.optString("match_no", "赛事") + "  " +
                             item.optString("league", "") + "\n" +
                             item.optString("home_team") + " VS " + item.optString("away_team") +
-                            "\n" + item.optString("kickoff", "开赛时间待提供"));
+                            "\n" + item.optString("kickoff", "开赛时间待提供") + oddsText);
                         row.setTextSize(16);
                         row.setPadding(8, 18, 8, 18);
                         list.addView(row);
